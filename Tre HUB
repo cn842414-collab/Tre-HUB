@@ -117,9 +117,9 @@ local flingForce, noclipOn, funOn, isCleanedUp, isShattering = DEFAULT_FLING_FOR
 local collisionStates, floatClipWorldStates, connections, rainbowGradients = {}, {}, {}, {}
 local rainbowAngle = 0
 
--- THÔNG SỐ SPEED / GRAVITY / JUMP (KHÔNG NÚT BẬT/TẮT, TỰ GIỮ GIÁ TRỊ)
+-- THÔNG SỐ SPEED / GRAVITY / JUMP (KHÔNG NÚT BẬT/TẮT, KHÔNG SỐ ÂM, TỰ GIỮ GIÁ TRỊ)
 local customSpeedValue = 16
-local customGravityValue = workspace.Gravity
+local customGravityValue = math.max(0, workspace.Gravity)
 local customJumpValue = 50
 local origWorkspaceGravity = workspace.Gravity
 local hasCustomGravity = false
@@ -178,7 +178,7 @@ local function tweenGuiTrans(obj, dur, bgT, stT)
 end
 
 local function makeCorner(parent, r)
-	local c = parent:FindFirstChildOfClass("UICorner") or Instance.new("UICorner", parent)
+	local c = parent:FindFirstChildOfClass("UICner") or Instance.new("UICorner", parent)
 	c.CornerRadius = UDim.new(0, r)
 	return c
 end
@@ -385,12 +385,12 @@ local floatSizeSlider = createSlider(movePage, 14, 274, 196, 20, 60, floatSideSi
 end)
 floatSizeSlider.SetVisible(false)
 
--- 3 HÀNG CHỈNH SỐ TRỰC TIẾP: SPEED (dương/âm), GRAVITY (dương/âm), JUMP (chỉ dương)
+-- 3 HÀNG CHỈNH SỐ TRỰC TIẾP: SPEED (>= 0), GRAVITY (>= 0), JUMP (> 0)
 local speedLbl = makeLbl(movePage, L.LBL_SPEED, UDim2.fromOffset(180, 26), UDim2.fromOffset(14, 124), 6, 12)
 local speedBox = makeNumBox(movePage, customSpeedValue, UDim2.fromOffset(86, 26), UDim2.fromOffset(202, 124), 6, function(txt, tb)
 	local num = tonumber(txt)
 	if num then
-		customSpeedValue = num
+		customSpeedValue = math.max(0, num)
 	end
 	tb.Text = tostring(customSpeedValue)
 end)
@@ -399,7 +399,7 @@ local gravLbl = makeLbl(movePage, L.LBL_GRAVITY, UDim2.fromOffset(180, 26), UDim
 local gravBox = makeNumBox(movePage, customGravityValue, UDim2.fromOffset(86, 26), UDim2.fromOffset(202, 156), 6, function(txt, tb)
 	local num = tonumber(txt)
 	if num then
-		customGravityValue = num
+		customGravityValue = math.max(0, num)
 		hasCustomGravity = true
 	end
 	tb.Text = tostring(customGravityValue)
@@ -435,51 +435,22 @@ local function updateFloatSlidersVis(vis)
 	movePage.CanvasSize = UDim2.new(0, 0, 0, vis and 305 or 300)
 end
 
-local function applyCustomStats(dt)
-	local h, r = getHumanoid(), getRoot()
+local function applyCustomStats()
+	local h = getHumanoid()
 	if h then
 		pcall(function()
-			h.WalkSpeed = math.abs(customSpeedValue)
+			h.WalkSpeed = math.max(0, customSpeedValue)
 			if h.UseJumpPower then
-				h.JumpPower = customJumpValue
+				h.JumpPower = math.max(1, customJumpValue)
 			else
-				h.JumpHeight = customJumpValue
+				h.JumpHeight = math.max(0.5, customJumpValue)
 			end
 		end)
-		if customSpeedValue < 0 and r and h.MoveDirection.Magnitude > 0.01 then
-			local dir = h.MoveDirection.Unit
-			local spd = math.abs(customSpeedValue)
-			pcall(function()
-				r.AssemblyLinearVelocity = Vector3.new(-dir.X * spd, r.AssemblyLinearVelocity.Y, -dir.Z * spd)
-			end)
-		end
 	end
 	if hasCustomGravity then
-		pcall(function() workspace.Gravity = customGravityValue end)
-		if customGravityValue < 0 and r and dt then
-			-- Khi gravity âm: đẩy ngược lên trời liên tục cho tới khi chạm vật cản phía trên đầu
-			local upSpeed = math.clamp(math.abs(customGravityValue) * 0.35, 18, 140)
-			local headClearance = 4.5
-			local rp = RaycastParams.new()
-			rp.FilterType = Enum.RaycastFilterType.Exclude
-			local ign = {}
-			if player.Character then table.insert(ign, player.Character) end
-			if floatPlatform then table.insert(ign, floatPlatform) end
-			if trajectoryFolder then table.insert(ign, trajectoryFolder) end
-			rp.FilterDescendantsInstances = ign
-			local hitCeiling = workspace:Raycast(r.Position, Vector3.new(0, headClearance, 0), rp)
-			if not hitCeiling then
-				pcall(function()
-					r.AssemblyLinearVelocity = Vector3.new(r.AssemblyLinearVelocity.X, upSpeed, r.AssemblyLinearVelocity.Z)
-				end)
-			else
-				pcall(function()
-					if r.AssemblyLinearVelocity.Y > 0 then
-						r.AssemblyLinearVelocity = Vector3.new(r.AssemblyLinearVelocity.X, 0, r.AssemblyLinearVelocity.Z)
-					end
-				end)
-			end
-		end
+		pcall(function()
+			workspace.Gravity = math.max(0, customGravityValue)
+		end)
 	end
 end
 
@@ -1209,7 +1180,7 @@ end
 
 trackConn(RunService.Heartbeat:Connect(function(dt)
 	if isCleanedUp then return end
-	applyCustomStats(dt)
+	applyCustomStats()
 	rainbowAngle = (rainbowAngle + dt * 135) % 360
 	for _, g in ipairs(rainbowGradients) do if g and g.Parent then g.Rotation = rainbowAngle end end
 	if funOn and not isShattering then
@@ -1344,4 +1315,3 @@ trackConn(player.CharacterAdded:Connect(function()
 end))
 
 updateTargetLabel(); updateFlingSummary()
- 
