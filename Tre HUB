@@ -117,7 +117,7 @@ local flingForce, noclipOn, funOn, isCleanedUp, isShattering = DEFAULT_FLING_FOR
 local collisionStates, floatClipWorldStates, connections, rainbowGradients = {}, {}, {}, {}
 local rainbowAngle = 0
 
--- THÔNG SỐ SPEED / GRAVITY / JUMP (KHÔNG NÚT BẬT/TẮT, KHÔNG SỐ ÂM, TỰ GIỮ GIÁ TRỊ)
+-- 3 CHỈ SỐ SPEED / GRAVITY / JUMP (KHÔNG NÚT BẬT/TẮT, KHÔNG SỐ ÂM, TỰ GIỮ GIÁ TRỊ)
 local customSpeedValue = 16
 local customGravityValue = math.max(0, workspace.Gravity)
 local customJumpValue = 50
@@ -178,7 +178,7 @@ local function tweenGuiTrans(obj, dur, bgT, stT)
 end
 
 local function makeCorner(parent, r)
-	local c = parent:FindFirstChildOfClass("UICner") or Instance.new("UICorner", parent)
+	local c = parent:FindFirstChildOfClass("UICorner") or Instance.new("UICorner", parent)
 	c.CornerRadius = UDim.new(0, r)
 	return c
 end
@@ -308,7 +308,7 @@ local gui = Instance.new("ScreenGui")
 gui.Name, gui.ResetOnSpawn, gui.ZIndexBehavior, gui.Parent = "TRE_HUB", false, Enum.ZIndexBehavior.Sibling, playerGui
 
 local frame = Instance.new("Frame")
-frame.Size, frame.Position = UDim2.fromOffset(310, 320), UDim2.new(0.5, -155, 0.20, 0)
+frame.Size, frame.Position = UDim2.fromOffset(310, 325), UDim2.new(0.5, -155, 0.20, 0)
 frame.BackgroundColor3, frame.Active, frame.ClipsDescendants, frame.Visible, frame.ZIndex, frame.Parent = Color3.fromRGB(25, 25, 35), true, false, false, 4, gui
 attachRainbow(frame, 2.5, 16)
 
@@ -385,9 +385,9 @@ local floatSizeSlider = createSlider(movePage, 14, 274, 196, 20, 60, floatSideSi
 end)
 floatSizeSlider.SetVisible(false)
 
--- 3 HÀNG CHỈNH SỐ TRỰC TIẾP: SPEED (>= 0), GRAVITY (>= 0), JUMP (> 0)
-local speedLbl = makeLbl(movePage, L.LBL_SPEED, UDim2.fromOffset(180, 26), UDim2.fromOffset(14, 124), 6, 12)
-local speedBox = makeNumBox(movePage, customSpeedValue, UDim2.fromOffset(86, 26), UDim2.fromOffset(202, 124), 6, function(txt, tb)
+-- 3 Ô ĐIỀN SỐ: SPEED (>= 0), GRAVITY (>= 0), JUMP (> 0)
+local speedLbl = makeLbl(movePage, L.LBL_SPEED, UDim2.fromOffset(180, 26), UDim2.fromOffset(14, 122), 6, 12)
+local speedBox = makeNumBox(movePage, customSpeedValue, UDim2.fromOffset(86, 26), UDim2.fromOffset(202, 122), 6, function(txt, tb)
 	local num = tonumber(txt)
 	if num then
 		customSpeedValue = math.max(0, num)
@@ -395,8 +395,8 @@ local speedBox = makeNumBox(movePage, customSpeedValue, UDim2.fromOffset(86, 26)
 	tb.Text = tostring(customSpeedValue)
 end)
 
-local gravLbl = makeLbl(movePage, L.LBL_GRAVITY, UDim2.fromOffset(180, 26), UDim2.fromOffset(14, 156), 6, 12)
-local gravBox = makeNumBox(movePage, customGravityValue, UDim2.fromOffset(86, 26), UDim2.fromOffset(202, 156), 6, function(txt, tb)
+local gravLbl = makeLbl(movePage, L.LBL_GRAVITY, UDim2.fromOffset(180, 26), UDim2.fromOffset(14, 152), 6, 12)
+local gravBox = makeNumBox(movePage, customGravityValue, UDim2.fromOffset(86, 26), UDim2.fromOffset(202, 152), 6, function(txt, tb)
 	local num = tonumber(txt)
 	if num then
 		customGravityValue = math.max(0, num)
@@ -405,8 +405,8 @@ local gravBox = makeNumBox(movePage, customGravityValue, UDim2.fromOffset(86, 26
 	tb.Text = tostring(customGravityValue)
 end)
 
-local jumpLbl = makeLbl(movePage, L.LBL_JUMP, UDim2.fromOffset(180, 26), UDim2.fromOffset(14, 188), 6, 12)
-local jumpBox = makeNumBox(movePage, customJumpValue, UDim2.fromOffset(86, 26), UDim2.fromOffset(202, 188), 6, function(txt, tb)
+local jumpLbl = makeLbl(movePage, L.LBL_JUMP, UDim2.fromOffset(180, 26), UDim2.fromOffset(14, 182), 6, 12)
+local jumpBox = makeNumBox(movePage, customJumpValue, UDim2.fromOffset(86, 26), UDim2.fromOffset(202, 182), 6, function(txt, tb)
 	local num = tonumber(txt)
 	if num and num > 0 then
 		customJumpValue = num
@@ -416,8 +416,8 @@ local jumpBox = makeNumBox(movePage, customJumpValue, UDim2.fromOffset(86, 26), 
 	tb.Text = tostring(customJumpValue)
 end)
 
-local launchToggleBtn = makeBtn(movePage, L.LAUNCH .. ": " .. L.OFF, UDim2.fromOffset(274, 30), UDim2.fromOffset(14, 222))
-local funButton = makeBtn(movePage, L.FUN .. ": " .. L.OFF, UDim2.fromOffset(274, 30), UDim2.fromOffset(14, 260))
+local launchToggleBtn = makeBtn(movePage, L.LAUNCH .. ": " .. L.OFF, UDim2.fromOffset(274, 30), UDim2.fromOffset(14, 214))
+local funButton = makeBtn(movePage, L.FUN .. ": " .. L.OFF, UDim2.fromOffset(274, 30), UDim2.fromOffset(14, 250))
 
 local function setStatRowsVisible(vis)
 	speedLbl.Visible, speedBox.Visible = vis, vis
@@ -430,9 +430,9 @@ local function updateFloatSlidersVis(vis)
 	floatThickSlider.SetVisible(vis)
 	floatSizeSlider.SetVisible(vis)
 	setStatRowsVisible(not vis)
-	launchToggleBtn.Position = UDim2.fromOffset(14, vis and 228 or 222)
-	funButton.Position = UDim2.fromOffset(14, vis and 266 or 260)
-	movePage.CanvasSize = UDim2.new(0, 0, 0, vis and 305 or 300)
+	launchToggleBtn.Position = UDim2.fromOffset(14, vis and 228 or 214)
+	funButton.Position = UDim2.fromOffset(14, vis and 266 or 250)
+	movePage.CanvasSize = UDim2.new(0, 0, 0, vis and 305 or 290)
 end
 
 local function applyCustomStats()
@@ -518,7 +518,7 @@ trackConn(angleVerticalLine.InputBegan:Connect(function(inp)
 	if not isCleanedUp and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1) then angleDragging = true; setAngleFromY(inp.Position.Y) end
 end))
 trackConn(angleKnob.InputBegan:Connect(function(inp)
-	if not isCleanedUp and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType.MouseButton1) then angleDragging = true; setAngleFromY(inp.Position.Y) end
+	if not isCleanedUp and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1) then angleDragging = true; setAngleFromY(inp.Position.Y) end
 end))
 trackConn(UIS.InputChanged:Connect(function(inp)
 	if not isCleanedUp and angleDragging and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseMovement) then setAngleFromY(inp.Position.Y) end
