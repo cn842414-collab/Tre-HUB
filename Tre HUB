@@ -35,6 +35,7 @@ local LANGS = {
 		FLING_PEOPLE = " NGƯỜI", FLING_WAIT = "ĐANG CHỜ MỤC TIÊU...",
 		SELECT_ALL = "TẤT CẢ", CLEAR_ALL = "BỎ CHỌN",
 		CLOSE_TITLE = "TẮT TRE HUB?", YES = "CÓ", NO = "KHÔNG",
+		LBL_SPEED = "TỐC ĐỘ (SPEED):", LBL_GRAVITY = "TRỌNG LỰC (GRAVITY):", LBL_JUMP = "LỰC NHẢY (JUMP):",
 	},
 	en = {
 		ON = "ON", OFF = "OFF",
@@ -54,6 +55,7 @@ local LANGS = {
 		FLING_PEOPLE = " PLAYERS", FLING_WAIT = "WAITING TARGET...",
 		SELECT_ALL = "ALL", CLEAR_ALL = "CLEAR",
 		CLOSE_TITLE = "CLOSE TRE HUB?", YES = "YES", NO = "NO",
+		LBL_SPEED = "SPEED:", LBL_GRAVITY = "GRAVITY:", LBL_JUMP = "JUMP:",
 	},
 	fr = {
 		ON = "ON", OFF = "OFF",
@@ -73,6 +75,7 @@ local LANGS = {
 		FLING_PEOPLE = " JOUEURS", FLING_WAIT = "ATTENTE CIBLE...",
 		SELECT_ALL = "TOUS", CLEAR_ALL = "EFFACER",
 		CLOSE_TITLE = "FERMER TRE HUB?", YES = "OUI", NO = "NON",
+		LBL_SPEED = "VITESSE (SPEED):", LBL_GRAVITY = "GRAVITÉ (GRAVITY):", LBL_JUMP = "SAUT (JUMP):",
 	}
 }
 
@@ -113,6 +116,13 @@ local FLING_SWITCH_INTERVAL = 5.0
 local flingForce, noclipOn, funOn, isCleanedUp, isShattering = DEFAULT_FLING_FORCE, false, false, false, false
 local collisionStates, floatClipWorldStates, connections, rainbowGradients = {}, {}, {}, {}
 local rainbowAngle = 0
+
+-- THÔNG SỐ SPEED / GRAVITY / JUMP (KHÔNG NÚT BẬT/TẮT, TỰ GIỮ GIÁ TRỊ)
+local customSpeedValue = 16
+local customGravityValue = workspace.Gravity
+local customJumpValue = 50
+local origWorkspaceGravity = workspace.Gravity
+local hasCustomGravity = false
 
 local launchModeOn, launchPower, launchAngleDeg = false, DEFAULT_LAUNCH_POWER, DEFAULT_LAUNCH_ANGLE
 local predictedEndPos, lockedEndCamCFrame, aimEndCamEnabled, trajectoryFolder, trajectorySegments = nil, nil, false, nil, {}
@@ -220,6 +230,21 @@ local function makeLbl(parent, text, size, pos, z, fontSize, color, bold)
 	return l
 end
 
+local function makeNumBox(parent, initText, size, pos, z, onCommit)
+	local tb = Instance.new("TextBox")
+	tb.Size, tb.Position, tb.Text = size, pos, tostring(initText)
+	tb.ClearTextOnFocus = false
+	tb.Font = Enum.Font.GothamBold
+	tb.TextSize, tb.TextColor3 = 12, Color3.new(1, 1, 1)
+	tb.BackgroundColor3, tb.ZIndex, tb.Parent = Color3.fromRGB(35, 42, 62), z or 6, parent
+	makeCorner(tb, 6)
+	trackConn(tb.FocusLost:Connect(function()
+		if isCleanedUp then return end
+		if onCommit then onCommit(tb.Text, tb) end
+	end))
+	return tb
+end
+
 local function setToggle(btn, prefix, state)
 	btn.Text = prefix .. ": " .. (state and L.ON or L.OFF)
 	btn.BackgroundColor3 = state and Color3.fromRGB(45, 130, 90) or Color3.fromRGB(55, 65, 90)
@@ -283,7 +308,7 @@ local gui = Instance.new("ScreenGui")
 gui.Name, gui.ResetOnSpawn, gui.ZIndexBehavior, gui.Parent = "TRE_HUB", false, Enum.ZIndexBehavior.Sibling, playerGui
 
 local frame = Instance.new("Frame")
-frame.Size, frame.Position = UDim2.fromOffset(310, 305), UDim2.new(0.5, -155, 0.22, 0)
+frame.Size, frame.Position = UDim2.fromOffset(310, 320), UDim2.new(0.5, -155, 0.20, 0)
 frame.BackgroundColor3, frame.Active, frame.ClipsDescendants, frame.Visible, frame.ZIndex, frame.Parent = Color3.fromRGB(25, 25, 35), true, false, false, 4, gui
 attachRainbow(frame, 2.5, 16)
 
@@ -312,7 +337,7 @@ local function makePage(name, canvasH, vis)
 	return p
 end
 
-local movePage = makePage("MovePage", 305, true)
+local movePage = makePage("MovePage", 315, true)
 local playerPage = makePage("PlayerPage", 240, false)
 
 local function setActiveTab(isMove)
@@ -360,16 +385,102 @@ local floatSizeSlider = createSlider(movePage, 14, 274, 196, 20, 60, floatSideSi
 end)
 floatSizeSlider.SetVisible(false)
 
-local launchToggleBtn = makeBtn(movePage, L.LAUNCH .. ": " .. L.OFF, UDim2.fromOffset(274, 30), UDim2.fromOffset(14, 124))
-local funButton = makeBtn(movePage, L.FUN .. ": " .. L.OFF, UDim2.fromOffset(274, 30), UDim2.fromOffset(14, 162))
+-- 3 HÀNG CHỈNH SỐ TRỰC TIẾP: SPEED (dương/âm), GRAVITY (dương/âm), JUMP (chỉ dương)
+local speedLbl = makeLbl(movePage, L.LBL_SPEED, UDim2.fromOffset(180, 26), UDim2.fromOffset(14, 124), 6, 12)
+local speedBox = makeNumBox(movePage, customSpeedValue, UDim2.fromOffset(86, 26), UDim2.fromOffset(202, 124), 6, function(txt, tb)
+	local num = tonumber(txt)
+	if num then
+		customSpeedValue = num
+	end
+	tb.Text = tostring(customSpeedValue)
+end)
+
+local gravLbl = makeLbl(movePage, L.LBL_GRAVITY, UDim2.fromOffset(180, 26), UDim2.fromOffset(14, 156), 6, 12)
+local gravBox = makeNumBox(movePage, customGravityValue, UDim2.fromOffset(86, 26), UDim2.fromOffset(202, 156), 6, function(txt, tb)
+	local num = tonumber(txt)
+	if num then
+		customGravityValue = num
+		hasCustomGravity = true
+	end
+	tb.Text = tostring(customGravityValue)
+end)
+
+local jumpLbl = makeLbl(movePage, L.LBL_JUMP, UDim2.fromOffset(180, 26), UDim2.fromOffset(14, 188), 6, 12)
+local jumpBox = makeNumBox(movePage, customJumpValue, UDim2.fromOffset(86, 26), UDim2.fromOffset(202, 188), 6, function(txt, tb)
+	local num = tonumber(txt)
+	if num and num > 0 then
+		customJumpValue = num
+	elseif customJumpValue <= 0 then
+		customJumpValue = 50
+	end
+	tb.Text = tostring(customJumpValue)
+end)
+
+local launchToggleBtn = makeBtn(movePage, L.LAUNCH .. ": " .. L.OFF, UDim2.fromOffset(274, 30), UDim2.fromOffset(14, 222))
+local funButton = makeBtn(movePage, L.FUN .. ": " .. L.OFF, UDim2.fromOffset(274, 30), UDim2.fromOffset(14, 260))
+
+local function setStatRowsVisible(vis)
+	speedLbl.Visible, speedBox.Visible = vis, vis
+	gravLbl.Visible, gravBox.Visible = vis, vis
+	jumpLbl.Visible, jumpBox.Visible = vis, vis
+end
 
 local function updateFloatSlidersVis(vis)
 	floatThickLabel.Visible, floatSizeLabel.Visible = vis, vis
 	floatThickSlider.SetVisible(vis)
 	floatSizeSlider.SetVisible(vis)
-	launchToggleBtn.Position = UDim2.fromOffset(14, vis and 228 or 124)
-	funButton.Position = UDim2.fromOffset(14, vis and 266 or 162)
-	movePage.CanvasSize = UDim2.new(0, 0, 0, vis and 305 or 202)
+	setStatRowsVisible(not vis)
+	launchToggleBtn.Position = UDim2.fromOffset(14, vis and 228 or 222)
+	funButton.Position = UDim2.fromOffset(14, vis and 266 or 260)
+	movePage.CanvasSize = UDim2.new(0, 0, 0, vis and 305 or 300)
+end
+
+local function applyCustomStats(dt)
+	local h, r = getHumanoid(), getRoot()
+	if h then
+		pcall(function()
+			h.WalkSpeed = math.abs(customSpeedValue)
+			if h.UseJumpPower then
+				h.JumpPower = customJumpValue
+			else
+				h.JumpHeight = customJumpValue
+			end
+		end)
+		if customSpeedValue < 0 and r and h.MoveDirection.Magnitude > 0.01 then
+			local dir = h.MoveDirection.Unit
+			local spd = math.abs(customSpeedValue)
+			pcall(function()
+				r.AssemblyLinearVelocity = Vector3.new(-dir.X * spd, r.AssemblyLinearVelocity.Y, -dir.Z * spd)
+			end)
+		end
+	end
+	if hasCustomGravity then
+		pcall(function() workspace.Gravity = customGravityValue end)
+		if customGravityValue < 0 and r and dt then
+			-- Khi gravity âm: đẩy ngược lên trời liên tục cho tới khi chạm vật cản phía trên đầu
+			local upSpeed = math.clamp(math.abs(customGravityValue) * 0.35, 18, 140)
+			local headClearance = 4.5
+			local rp = RaycastParams.new()
+			rp.FilterType = Enum.RaycastFilterType.Exclude
+			local ign = {}
+			if player.Character then table.insert(ign, player.Character) end
+			if floatPlatform then table.insert(ign, floatPlatform) end
+			if trajectoryFolder then table.insert(ign, trajectoryFolder) end
+			rp.FilterDescendantsInstances = ign
+			local hitCeiling = workspace:Raycast(r.Position, Vector3.new(0, headClearance, 0), rp)
+			if not hitCeiling then
+				pcall(function()
+					r.AssemblyLinearVelocity = Vector3.new(r.AssemblyLinearVelocity.X, upSpeed, r.AssemblyLinearVelocity.Z)
+				end)
+			else
+				pcall(function()
+					if r.AssemblyLinearVelocity.Y > 0 then
+						r.AssemblyLinearVelocity = Vector3.new(r.AssemblyLinearVelocity.X, 0, r.AssemblyLinearVelocity.Z)
+					end
+				end)
+			end
+		end
+	end
 end
 
 -- BẮN NHÂN VẬT
@@ -436,7 +547,7 @@ trackConn(angleVerticalLine.InputBegan:Connect(function(inp)
 	if not isCleanedUp and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1) then angleDragging = true; setAngleFromY(inp.Position.Y) end
 end))
 trackConn(angleKnob.InputBegan:Connect(function(inp)
-	if not isCleanedUp and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1) then angleDragging = true; setAngleFromY(inp.Position.Y) end
+	if not isCleanedUp and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType.MouseButton1) then angleDragging = true; setAngleFromY(inp.Position.Y) end
 end))
 trackConn(UIS.InputChanged:Connect(function(inp)
 	if not isCleanedUp and angleDragging and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseMovement) then setAngleFromY(inp.Position.Y) end
@@ -1047,6 +1158,7 @@ local function cleanupHub(destGui)
 	if isCleanedUp then return end; isCleanedUp = true
 	funOn = false; funLoopToken += 1; clearFunShards()
 	unbindAimEndCam(); clearTrajectory(); restoreFloatWorld()
+	if hasCustomGravity then pcall(function() workspace.Gravity = origWorkspaceGravity end) end
 	for _, c in ipairs(connections) do if c and c.Connected then pcall(function() c:Disconnect() end) end end
 	table.clear(connections)
 	permTpOn, launchModeOn = false, false
@@ -1097,6 +1209,7 @@ end
 
 trackConn(RunService.Heartbeat:Connect(function(dt)
 	if isCleanedUp then return end
+	applyCustomStats(dt)
 	rainbowAngle = (rainbowAngle + dt * 135) % 360
 	for _, g in ipairs(rainbowGradients) do if g and g.Parent then g.Rotation = rainbowAngle end end
 	if funOn and not isShattering then
@@ -1231,3 +1344,4 @@ trackConn(player.CharacterAdded:Connect(function()
 end))
 
 updateTargetLabel(); updateFlingSummary()
+ 
