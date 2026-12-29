@@ -2,13 +2,11 @@ local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
-local HttpService = game:GetService("HttpService")
 local LocalizationService = game:GetService("LocalizationService")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
--- CHỈ CHO PHÉP 1 SCRIPT CHẠY; NẾU MENU CŨ CHƯA TẮT THÌ BẢN MỚI KHÔNG CHẠY
 local existingGui = nil
 for _, g in ipairs(playerGui:GetChildren()) do
 	if g:IsA("ScreenGui") and g.Name == "TRE_HUB" then
@@ -21,9 +19,7 @@ if existingGui then
 end
 
 local camera = workspace.CurrentCamera
-local currentScript = script
 
--- HE THONG DA NGON NGU THEO IP
 local LANGS = {
 	vi = {
 		ON = "BẬT", OFF = "TẮT",
@@ -87,31 +83,22 @@ local LANGS = {
 	}
 }
 
-local function detectLangByIP()
-	local ok, raw = pcall(function()
-		return game:HttpGet("https://ipapi.co/json/")
-	end)
-	if ok and type(raw) == "string" and #raw > 0 then
-		local ok2, data = pcall(function() return HttpService:JSONDecode(raw) end)
-		if ok2 and type(data) == "table" and data.country_code then
-			local cc = string.upper(tostring(data.country_code))
-			if cc == "VN" then return "vi"
-			elseif cc == "FR" then return "fr"
-			else return "en" end
-		end
-	end
+local function detectLangFast()
 	local okLoc, loc = pcall(function() return LocalizationService.RobloxLocaleId end)
 	if okLoc and type(loc) == "string" then
 		loc = string.lower(loc)
 		if string.sub(loc, 1, 2) == "vi" then return "vi"
-		elseif string.sub(loc, 1, 2) == "fr" then return "fr" end
+		elseif string.sub(loc, 1, 2) == "fr" then return "fr"
+		elseif string.sub(loc, 1, 2) == "en" then return "en" end
 	end
-	return "en"
+	return "vi"
 end
 
-local L = LANGS[detectLangByIP()] or LANGS.en
+local L = LANGS[detectLangFast()] or LANGS.vi
 
-local DEFAULT_WALK_SPEED, DEFAULT_JUMP_POWER = 16, 50
+local DEFAULT_WALK_SPEED = 16
+local DEFAULT_JUMP_POWER = 50
+local DEFAULT_JUMP_HEIGHT = 7.2
 local DEFAULT_FLOAT_SPEED, DEFAULT_FLING_FORCE, MAX_FLING_FORCE = 20, 2500, 10000
 local DEFAULT_LAUNCH_POWER, MIN_LAUNCH_POWER, MAX_LAUNCH_POWER = 140, 25, 400
 local DEFAULT_LAUNCH_ANGLE, MIN_LAUNCH_ANGLE, MAX_LAUNCH_ANGLE = 25, 0, 90
@@ -127,7 +114,7 @@ local collisionStates, floatClipWorldStates, connections, rainbowGradients = {},
 local rainbowAngle = 0
 
 local customWalkSpeed = nil
-local customJumpPower = nil
+local customJumpVal = nil
 
 local launchModeOn, launchPower, launchAngleDeg = false, DEFAULT_LAUNCH_POWER, DEFAULT_LAUNCH_ANGLE
 local predictedEndPos, lockedEndCamCFrame, aimEndCamEnabled, trajectoryFolder, trajectorySegments = nil, nil, false, nil, {}
@@ -142,50 +129,47 @@ local floatThickness, floatSideSize, floatOn, floatUp, floatDown, floatClipOn = 
 local floatPlatform, floatHeight, floatSpeed = nil, nil, DEFAULT_FLOAT_SPEED
 
 local function trackConn(c) if c then table.insert(connections, c) end return c end
-local function getHumanoid() local ch = player.Character return ch and ch:FindFirstChildOfClass("Humanoid") end
-local function getRoot() local ch = player.Character return ch and ch:FindFirstChild("HumanoidRootPart") end
-
-local function getCurrentJumpVal(h)
-	if not h then return 0 end
-	if h.UseJumpPower then
-		return h.JumpPower
-	else
-		return h.JumpHeight
-	end
+local function getHumanoid()
+	local ch = player.Character
+	return ch and ch:FindFirstChildOfClass("Humanoid") or nil
+end
+local function getRoot()
+	local ch = player.Character
+	return ch and ch:FindFirstChild("HumanoidRootPart") or nil
 end
 
-local function setJumpVal(h, val)
-	if not h then return end
-	if h.UseJumpPower then
-		h.JumpPower = val
-	else
-		h.JumpHeight = val
-	end
-end
-
-local function enforceMoveStats()
+local function setJump(val)
 	local h = getHumanoid()
 	if not h then return end
 	pcall(function()
-		if customWalkSpeed ~= nil then
-			if h.WalkSpeed < (customWalkSpeed - 1) then
-				h.WalkSpeed = customWalkSpeed
-			end
+		if h.UseJumpPower then
+			h.JumpPower = val
 		else
-			if h.WalkSpeed ~= DEFAULT_WALK_SPEED then
-				h.WalkSpeed = DEFAULT_WALK_SPEED
-			end
+			h.JumpHeight = (val == DEFAULT_JUMP_POWER) and DEFAULT_JUMP_HEIGHT or val
 		end
+	end)
+end
 
-		if customJumpPower ~= nil then
-			local curJ = getCurrentJumpVal(h)
-			if curJ < (customJumpPower - 1) then
-				setJumpVal(h, customJumpPower)
-			end
-		else
-			local curJ = getCurrentJumpVal(h)
-			if curJ ~= DEFAULT_JUMP_POWER then
-				setJumpVal(h, DEFAULT_JUMP_POWER)
+local function getJump()
+	local h = getHumanoid()
+	if not h then return nil end
+	local ok, v = pcall(function()
+		return h.UseJumpPower and h.JumpPower or h.JumpHeight
+	end)
+	return ok and type(v) == "number" and v or nil
+end
+
+local function applyMoveStats()
+	local h = getHumanoid()
+	if not h then return end
+	pcall(function()
+		if customWalkSpeed ~= nil and h.WalkSpeed < (customWalkSpeed - 1) then
+			h.WalkSpeed = customWalkSpeed
+		end
+		if customJumpVal ~= nil then
+			local cur = getJump()
+			if type(cur) == "number" and cur < (customJumpVal - 0.5) then
+				setJump(customJumpVal)
 			end
 		end
 	end)
@@ -295,6 +279,26 @@ local function makeTextBox(parent, placeholder, size, pos, z, fontSize)
 	tb.Parent = parent
 	makeCorner(tb, 7)
 	return tb
+end
+
+local function bindDigitsOnlyBox(tb, onCommit)
+	local guard = false
+	trackConn(tb:GetPropertyChangedSignal("Text"):Connect(function()
+		if guard then return end
+		guard = true
+		local filtered = tb.Text:gsub("%D", "")
+		if tb.Text ~= filtered then
+			tb.Text = filtered
+		end
+		guard = false
+	end))
+	trackConn(tb.FocusLost:Connect(function()
+		local filtered = tb.Text:gsub("%D", "")
+		if tb.Text ~= filtered then
+			tb.Text = filtered
+		end
+		onCommit(filtered)
+	end))
 end
 
 local function setToggle(btn, prefix, state)
@@ -407,7 +411,6 @@ orb.TextSize, orb.Font, orb.TextColor3, orb.Active, orb.ZIndex, orb.Parent = 12,
 makeCorner(orb, 999)
 attachRainbow(orb, 2.5)
 
--- DI CHUYEN
 local noclipButton = makeBtn(movePage, L.NOCLIP .. ": " .. L.OFF, UDim2.fromOffset(274, 30), UDim2.fromOffset(14, 10))
 local floatButton = makeBtn(movePage, L.FLOAT .. ": " .. L.OFF, UDim2.fromOffset(134, 30), UDim2.fromOffset(14, 48))
 local floatClipBtn = makeBtn(movePage, L.FLOAT_CLIP .. ": " .. L.OFF, UDim2.fromOffset(134, 30), UDim2.fromOffset(154, 48))
@@ -437,39 +440,37 @@ local floatSizeSlider = createSlider(movePage, 14, 274, 196, 20, 60, floatSideSi
 end)
 floatSizeSlider.SetVisible(false)
 
--- O NHAP SPEED & JUMP
+-- Ô NHẬP SPEED & JUMP (JUMP LÀM Y HỆT SPEED)
 local speedBox = makeTextBox(movePage, L.SPEED .. " (" .. DEFAULT_WALK_SPEED .. ")", UDim2.fromOffset(134, 30), UDim2.fromOffset(14, 124), 6, 13)
-local jumpBox = makeTextBox(movePage, L.JUMP .. " (" .. DEFAULT_JUMP_POWER .. ")", UDim2.fromOffset(134, 30), UDim2.fromOffset(154, 124), 6, 13)
+local jumpBox = makeTextBox(movePage, L.JUMP, UDim2.fromOffset(134, 30), UDim2.fromOffset(154, 124), 6, 13)
 
-trackConn(speedBox.FocusLost:Connect(function()
-	local raw = speedBox.Text:match("^%s*(.-)%s*$")
-	if raw == "" then
+bindDigitsOnlyBox(speedBox, function(digits)
+	if digits == "" then
 		customWalkSpeed = nil
-		speedBox.Text = ""
-		enforceMoveStats()
+		local h = getHumanoid()
+		if h then pcall(function() h.WalkSpeed = DEFAULT_WALK_SPEED end) end
 		return
 	end
-	local val = tonumber(raw)
-	if val and val >= 0 then
+	local val = tonumber(digits)
+	if val then
 		customWalkSpeed = val
-		enforceMoveStats()
+		local h = getHumanoid()
+		if h then pcall(function() h.WalkSpeed = val end) end
 	end
-end))
+end)
 
-trackConn(jumpBox.FocusLost:Connect(function()
-	local raw = jumpBox.Text:match("^%s*(.-)%s*$")
-	if raw == "" then
-		customJumpPower = nil
-		jumpBox.Text = ""
-		enforceMoveStats()
+bindDigitsOnlyBox(jumpBox, function(digits)
+	if digits == "" then
+		customJumpVal = nil
+		setJump(DEFAULT_JUMP_POWER)
 		return
 	end
-	local val = tonumber(raw)
-	if val and val >= 0 then
-		customJumpPower = val
-		enforceMoveStats()
+	local val = tonumber(digits)
+	if val then
+		customJumpVal = val
+		setJump(val)
 	end
-end))
+end)
 
 local launchToggleBtn = makeBtn(movePage, L.LAUNCH .. ": " .. L.OFF, UDim2.fromOffset(274, 30), UDim2.fromOffset(14, 162))
 local funButton = makeBtn(movePage, L.FUN .. ": " .. L.OFF, UDim2.fromOffset(274, 30), UDim2.fromOffset(14, 200))
@@ -485,7 +486,6 @@ local function updateFloatSlidersVis(vis)
 	movePage.CanvasSize = UDim2.new(0, 0, 0, vis and 344 or 240)
 end
 
--- BAN NHAN VAT
 local launchHud = Instance.new("Frame")
 launchHud.Name, launchHud.Size, launchHud.AnchorPoint = "TRE_LAUNCH_HUD", UDim2.fromOffset(252, 128), Vector2.new(0.5, 1)
 launchHud.Position, launchHud.BackgroundColor3, launchHud.BackgroundTransparency = UDim2.new(0.5, 0, 1, -92), Color3.fromRGB(22, 22, 32), 0.1
@@ -684,7 +684,6 @@ trackConn(fireLaunchBtn.MouseButton1Click:Connect(function()
 	pcall(function() h.PlatformStand = false; h:ChangeState(Enum.HumanoidStateType.Jumping); r.Anchored = false; r.AssemblyLinearVelocity = v0 end)
 end))
 
--- GIAI TRI
 local funHolder = Instance.new("Frame")
 funHolder.Name, funHolder.Size, funHolder.Position = "TRE_FUN_HOLDER", UDim2.fromScale(1, 1), UDim2.fromScale(0, 0)
 funHolder.BackgroundTransparency, funHolder.ZIndex, funHolder.Parent = 1, 1, gui
@@ -746,7 +745,6 @@ local function setFunMode(en)
 end
 trackConn(funButton.MouseButton1Click:Connect(function() setFunMode(not funOn) end))
 
--- XUYEN TUONG & DEM BAY
 local function shouldNoclip() return noclipOn or flingOn or permTpOn end
 local function setNoclip(en)
 	local ch = player.Character; if not ch then return end
@@ -862,7 +860,6 @@ for dir, btn in pairs({ UP = upButton, DOWN = downButton }) do
 	trackConn(btn.InputEnded:Connect(function(inp) if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then setD(false) end end))
 end
 
--- NGUOI CHOI
 local selectedLabel = makeLbl(playerPage, L.TARGET .. L.NO_TARGET, UDim2.new(1, -24, 0, 20), UDim2.fromOffset(12, 4), 6, 13, Color3.fromRGB(200, 220, 240))
 local playerListButton = makeBtn(playerPage, L.PLAYER_LIST, UDim2.fromOffset(112, 28), UDim2.fromOffset(12, 26), nil, 6, 11)
 local permTpButton = makeBtn(playerPage, L.SPY, UDim2.fromOffset(72, 28), UDim2.fromOffset(128, 26), nil, 6, 11)
@@ -1155,15 +1152,18 @@ trackConn(flingToggleBtn.MouseButton1Click:Connect(function()
 	end)
 end))
 
--- DON DEP & TAT MENU
 local function cleanupHub(destGui)
-	if isCleanedUp then return end; isCleanedUp = true
+	if isCleanedUp then return end
+	isCleanedUp = true
 	funOn = false; funLoopToken += 1; clearFunShards()
-	unbindAimEndCam(); clearTrajectory(); restoreFloatWorld()
+	launchModeOn = false; setAimEndCamMode(false); clearTrajectory()
+	permTpOn = false; returnFromTp()
+	flingToken += 1; flingOn = false; activeFlingTarget, flingReturnCFrame = nil, nil; stopFlingSpin(); restoreFlingCam()
+	floatOn, floatUp, floatDown, floatHeight = false, false, false, nil; floatClipOn = false; restoreFloatWorld()
+	if floatPlatform then floatPlatform:Destroy(); floatPlatform = nil end
+	noclipOn = false; setNoclip(false)
 	for _, c in ipairs(connections) do if c and c.Connected then pcall(function() c:Disconnect() end) end end
 	table.clear(connections)
-	permTpOn, launchModeOn = false, false
-	stopAllFling(true); returnFromTp(); restoreFlingCam(); noclipOn = false; setNoclip(false); stopFloat()
 	if destGui and gui and gui.Parent then pcall(function() gui:Destroy() end) end
 end
 
@@ -1210,7 +1210,7 @@ end
 
 trackConn(RunService.Heartbeat:Connect(function(dt)
 	if isCleanedUp then return end
-	enforceMoveStats()
+	applyMoveStats()
 	rainbowAngle = (rainbowAngle + dt * 135) % 360
 	for _, g in ipairs(rainbowGradients) do if g and g.Parent then g.Rotation = rainbowAngle end end
 	if funOn and not isShattering then
@@ -1289,7 +1289,6 @@ trackConn(closeButton.MouseButton1Click:Connect(function() confirmFrame.Visible 
 trackConn(cancelCloseBtn.MouseButton1Click:Connect(function() confirmFrame.Visible = false end))
 trackConn(yesButton.MouseButton1Click:Connect(function() shatterMenu(function() if not finishedDestroy then finishedDestroy = true; cleanupHub(true) end end) end))
 gui.Destroying:Connect(function() cleanupHub(false) end)
-if currentScript then currentScript.Destroying:Connect(function() cleanupHub(true) end) end
 
 local dragging, dragStart, startPos
 trackConn(header.InputBegan:Connect(function(inp)
@@ -1319,7 +1318,7 @@ local function setMenuOpen(st)
 end
 
 trackConn(orb.InputBegan:Connect(function(inp)
-	if not isCleanedUp and not isShattering and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType.MouseButton1) then
+	if not isCleanedUp and not isShattering and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1) then
 		orbDragging, orbMoved, orbDragStart, orbStartPos = true, false, inp.Position, orb.Position
 	end
 end))
@@ -1345,7 +1344,7 @@ trackConn(player.CharacterAdded:Connect(function()
 		updateNoclipButtonUI()
 		setPermTpVis(false)
 		setNoclip(shouldNoclip())
-		enforceMoveStats()
+		applyMoveStats()
 	end
 end))
 
