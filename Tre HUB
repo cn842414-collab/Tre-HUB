@@ -24,6 +24,7 @@ local LANGS = {
 		FLOAT = "ĐỆM BAY", FLOAT_CLIP = "ĐỆM XUYÊN", FLOAT_NEED = "BẬT ĐỆM TRƯỚC!",
 		UP = "LÊN", DOWN = "XUỐNG",
 		FLOAT_THICK = "ĐỘ DÀY ĐỆM: ", FLOAT_SIZE = "DÀI & RỘNG ĐỆM: ",
+		SPEED = "SPEED", JUMP = "JUMP",
 		LAUNCH = "BẮN NHÂN VẬT", FUN = "GIẢI TRÍ",
 		LAUNCH_POWER = "LỰC BẮN: ", AIM_END_ON = "TẮT NHÌN CUỐI", AIM_END_OFF = "NHÌN CUỐI ĐƯỜNG",
 		FIRE = "BẮN!", ANGLE = "GÓC: ",
@@ -43,6 +44,7 @@ local LANGS = {
 		FLOAT = "FLOAT PAD", FLOAT_CLIP = "PAD CLIP", FLOAT_NEED = "ENABLE PAD FIRST!",
 		UP = "UP", DOWN = "DOWN",
 		FLOAT_THICK = "PAD THICKNESS: ", FLOAT_SIZE = "PAD SIZE: ",
+		SPEED = "SPEED", JUMP = "JUMP",
 		LAUNCH = "LAUNCH SELF", FUN = "VISUAL FUN",
 		LAUNCH_POWER = "POWER: ", AIM_END_ON = "STOP END CAM", AIM_END_OFF = "VIEW ENDPOINT",
 		FIRE = "FIRE!", ANGLE = "ANGLE: ",
@@ -62,6 +64,7 @@ local LANGS = {
 		FLOAT = "PLATEFORME", FLOAT_CLIP = "TRAVERSER", FLOAT_NEED = "ACTIVEZ D'ABORD!",
 		UP = "HAUT", DOWN = "BAS",
 		FLOAT_THICK = "ÉPAISSEUR: ", FLOAT_SIZE = "TAILLE: ",
+		SPEED = "SPEED", JUMP = "JUMP",
 		LAUNCH = "LANCER", FUN = "EFFETS",
 		LAUNCH_POWER = "PUISSANCE: ", AIM_END_ON = "ARRÊTER CAM", AIM_END_OFF = "VOIR LA FIN",
 		FIRE = "TIRER !", ANGLE = "ANGLE: ",
@@ -100,6 +103,7 @@ end
 
 local L = LANGS[detectLangByIP()] or LANGS.en
 
+local DEFAULT_WALK_SPEED, DEFAULT_JUMP_POWER = 16, 50
 local DEFAULT_FLOAT_SPEED, DEFAULT_FLING_FORCE, MAX_FLING_FORCE = 20, 2500, 10000
 local DEFAULT_LAUNCH_POWER, MIN_LAUNCH_POWER, MAX_LAUNCH_POWER = 140, 25, 400
 local DEFAULT_LAUNCH_ANGLE, MIN_LAUNCH_ANGLE, MAX_LAUNCH_ANGLE = 25, 0, 90
@@ -113,6 +117,9 @@ local FLING_SWITCH_INTERVAL = 5.0
 local flingForce, noclipOn, funOn, isCleanedUp, isShattering = DEFAULT_FLING_FORCE, false, false, false, false
 local collisionStates, floatClipWorldStates, connections, rainbowGradients = {}, {}, {}, {}
 local rainbowAngle = 0
+
+local customWalkSpeed = nil
+local customJumpPower = nil
 
 local launchModeOn, launchPower, launchAngleDeg = false, DEFAULT_LAUNCH_POWER, DEFAULT_LAUNCH_ANGLE
 local predictedEndPos, lockedEndCamCFrame, aimEndCamEnabled, trajectoryFolder, trajectorySegments = nil, nil, false, nil, {}
@@ -129,6 +136,52 @@ local floatPlatform, floatHeight, floatSpeed = nil, nil, DEFAULT_FLOAT_SPEED
 local function trackConn(c) if c then table.insert(connections, c) end return c end
 local function getHumanoid() local ch = player.Character return ch and ch:FindFirstChildOfClass("Humanoid") end
 local function getRoot() local ch = player.Character return ch and ch:FindFirstChild("HumanoidRootPart") end
+
+local function getCurrentJumpVal(h)
+	if not h then return 0 end
+	if h.UseJumpPower then
+		return h.JumpPower
+	else
+		return h.JumpHeight
+	end
+end
+
+local function setJumpVal(h, val)
+	if not h then return end
+	if h.UseJumpPower then
+		h.JumpPower = val
+	else
+		h.JumpHeight = val
+	end
+end
+
+local function enforceMoveStats()
+	local h = getHumanoid()
+	if not h then return end
+	pcall(function()
+		if customWalkSpeed ~= nil then
+			if h.WalkSpeed < (customWalkSpeed - 1) then
+				h.WalkSpeed = customWalkSpeed
+			end
+		else
+			if h.WalkSpeed ~= DEFAULT_WALK_SPEED then
+				h.WalkSpeed = DEFAULT_WALK_SPEED
+			end
+		end
+
+		if customJumpPower ~= nil then
+			local curJ = getCurrentJumpVal(h)
+			if curJ < (customJumpPower - 1) then
+				setJumpVal(h, customJumpPower)
+			end
+		else
+			local curJ = getCurrentJumpVal(h)
+			if curJ ~= DEFAULT_JUMP_POWER then
+				setJumpVal(h, DEFAULT_JUMP_POWER)
+			end
+		end
+	end)
+end
 
 local function zeroCharacterMomentum()
 	local ch, h, r = player.Character, getHumanoid(), getRoot()
@@ -218,6 +271,22 @@ local function makeLbl(parent, text, size, pos, z, fontSize, color, bold)
 	l.Font = bold and Enum.Font.GothamBold or Enum.Font.GothamMedium
 	l.TextSize, l.TextXAlignment, l.ZIndex, l.Parent = fontSize or 14, Enum.TextXAlignment.Left, z or 6, parent
 	return l
+end
+
+local function makeTextBox(parent, placeholder, size, pos, z, fontSize)
+	local tb = Instance.new("TextBox")
+	tb.Size, tb.Position = size, pos
+	tb.PlaceholderText, tb.Text = placeholder, ""
+	tb.PlaceholderColor3 = Color3.fromRGB(160, 170, 190)
+	tb.TextColor3 = Color3.new(1, 1, 1)
+	tb.BackgroundColor3 = Color3.fromRGB(40, 45, 62)
+	tb.Font = Enum.Font.GothamMedium
+	tb.TextSize = fontSize or 13
+	tb.ClearTextOnFocus = false
+	tb.ZIndex = z or 6
+	tb.Parent = parent
+	makeCorner(tb, 7)
+	return tb
 end
 
 local function setToggle(btn, prefix, state)
@@ -312,7 +381,7 @@ local function makePage(name, canvasH, vis)
 	return p
 end
 
-local movePage = makePage("MovePage", 305, true)
+local movePage = makePage("MovePage", 240, true)
 local playerPage = makePage("PlayerPage", 240, false)
 
 local function setActiveTab(isMove)
@@ -360,16 +429,52 @@ local floatSizeSlider = createSlider(movePage, 14, 274, 196, 20, 60, floatSideSi
 end)
 floatSizeSlider.SetVisible(false)
 
-local launchToggleBtn = makeBtn(movePage, L.LAUNCH .. ": " .. L.OFF, UDim2.fromOffset(274, 30), UDim2.fromOffset(14, 124))
-local funButton = makeBtn(movePage, L.FUN .. ": " .. L.OFF, UDim2.fromOffset(274, 30), UDim2.fromOffset(14, 162))
+-- Ô NHẬP SPEED & JUMP
+local speedBox = makeTextBox(movePage, L.SPEED .. " (" .. DEFAULT_WALK_SPEED .. ")", UDim2.fromOffset(134, 30), UDim2.fromOffset(14, 124), 6, 13)
+local jumpBox = makeTextBox(movePage, L.JUMP .. " (" .. DEFAULT_JUMP_POWER .. ")", UDim2.fromOffset(134, 30), UDim2.fromOffset(154, 124), 6, 13)
+
+trackConn(speedBox.FocusLost:Connect(function()
+	local raw = speedBox.Text:match("^%s*(.-)%s*$")
+	if raw == "" then
+		customWalkSpeed = nil
+		speedBox.Text = ""
+		enforceMoveStats()
+		return
+	end
+	local val = tonumber(raw)
+	if val and val >= 0 then
+		customWalkSpeed = val
+		enforceMoveStats()
+	end
+end))
+
+trackConn(jumpBox.FocusLost:Connect(function()
+	local raw = jumpBox.Text:match("^%s*(.-)%s*$")
+	if raw == "" then
+		customJumpPower = nil
+		jumpBox.Text = ""
+		enforceMoveStats()
+		return
+	end
+	local val = tonumber(raw)
+	if val and val >= 0 then
+		customJumpPower = val
+		enforceMoveStats()
+	end
+end))
+
+local launchToggleBtn = makeBtn(movePage, L.LAUNCH .. ": " .. L.OFF, UDim2.fromOffset(274, 30), UDim2.fromOffset(14, 162))
+local funButton = makeBtn(movePage, L.FUN .. ": " .. L.OFF, UDim2.fromOffset(274, 30), UDim2.fromOffset(14, 200))
 
 local function updateFloatSlidersVis(vis)
 	floatThickLabel.Visible, floatSizeLabel.Visible = vis, vis
 	floatThickSlider.SetVisible(vis)
 	floatSizeSlider.SetVisible(vis)
-	launchToggleBtn.Position = UDim2.fromOffset(14, vis and 228 or 124)
-	funButton.Position = UDim2.fromOffset(14, vis and 266 or 162)
-	movePage.CanvasSize = UDim2.new(0, 0, 0, vis and 305 or 202)
+	speedBox.Position = UDim2.fromOffset(14, vis and 228 or 124)
+	jumpBox.Position = UDim2.fromOffset(154, vis and 228 or 124)
+	launchToggleBtn.Position = UDim2.fromOffset(14, vis and 266 or 162)
+	funButton.Position = UDim2.fromOffset(14, vis and 304 or 200)
+	movePage.CanvasSize = UDim2.new(0, 0, 0, vis and 344 or 240)
 end
 
 -- BẮN NHÂN VẬT
@@ -1097,6 +1202,7 @@ end
 
 trackConn(RunService.Heartbeat:Connect(function(dt)
 	if isCleanedUp then return end
+	enforceMoveStats()
 	rainbowAngle = (rainbowAngle + dt * 135) % 360
 	for _, g in ipairs(rainbowGradients) do if g and g.Parent then g.Rotation = rainbowAngle end end
 	if funOn and not isShattering then
@@ -1227,7 +1333,12 @@ trackConn(player.CharacterAdded:Connect(function()
 	restoreFloatWorld(); collisionStates, permTpOn = {}, false
 	setAimEndCamMode(false); clearTrajectory(); stopAllFling(false); returnFromTp(); restoreFlingCam(); stopFloat()
 	task.wait(1)
-	if not isCleanedUp then updateNoclipButtonUI(); setPermTpVis(false); setNoclip(shouldNoclip()) end
+	if not isCleanedUp then
+		updateNoclipButtonUI()
+		setPermTpVis(false)
+		setNoclip(shouldNoclip())
+		enforceMoveStats()
+	end
 end))
 
 updateTargetLabel(); updateFlingSummary()
