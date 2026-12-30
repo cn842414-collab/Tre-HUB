@@ -7,31 +7,23 @@ local LocalizationService = game:GetService("LocalizationService")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
-local existingGui = nil
-for _, g in ipairs(playerGui:GetChildren()) do
-	if g:IsA("ScreenGui") and g.Name == "TRE_HUB" then
-		existingGui = g
-		break
-	end
-end
-if existingGui then
-	return
+local oldGui = playerGui:FindFirstChild("TRE_HUB")
+if oldGui then
+	oldGui:Destroy()
 end
 
 local camera = workspace.CurrentCamera
 
 local LANGS = {
 	vi = {
-		ON = "BẬT", OFF = "TẮT",
+		ON = "BẬT", OFF = "TẮT", ACTIVE_TAG = " [ĐANG BẬT]",
 		TAB_MOVE = "DI CHUYỂN", TAB_PLAYER = "NGƯỜI CHƠI",
+		EXTRA_BTN = "CHỨC NĂNG PHỤ", EXTRA_TITLE = "CHỨC NĂNG PHỤ",
 		NOCLIP = "XUYÊN TƯỜNG", NOCLIP_LOCK = "XUYÊN TƯỜNG: BẬT (KHÓA)", NOCLIP_NO_OFF = "ĐANG ĐỘ KIẾP - KO THỂ TẮT",
 		FLOAT = "ĐỆM BAY", FLOAT_CLIP = "ĐỆM XUYÊN", FLOAT_NEED = "BẬT ĐỆM TRƯỚC!",
 		UP = "LÊN", DOWN = "XUỐNG",
 		FLOAT_THICK = "ĐỘ DÀY ĐỆM: ", FLOAT_SIZE = "DÀI & RỘNG ĐỆM: ",
 		SPEED = "SPEED", JUMP = "JUMP",
-		LAUNCH = "BẮN NHÂN VẬT", FUN = "GIẢI TRÍ",
-		LAUNCH_POWER = "LỰC BẮN: ", AIM_END_ON = "TẮT NHÌN CUỐI", AIM_END_OFF = "NHÌN CUỐI ĐƯỜNG",
-		FIRE = "BẮN!", ANGLE = "GÓC: ",
 		TARGET = "MỤC TIÊU: ", NO_TARGET = "CHƯA CHỌN",
 		PLAYER_LIST = "DS NGƯỜI CHƠI", SPY = "RÌNH MÒ", TP = "DỊCH CHUYỂN", CANCEL = "HỦY", PICK = "CHỌN",
 		SAVE_POS = "LƯU VỊ TRÍ", SAVED = "ĐÃ LƯU!", GO_POS = "VỀ VỊ TRÍ",
@@ -42,16 +34,14 @@ local LANGS = {
 		CLOSE_TITLE = "TẮT TRE HUB?", YES = "CÓ", NO = "KHÔNG",
 	},
 	en = {
-		ON = "ON", OFF = "OFF",
+		ON = "ON", OFF = "OFF", ACTIVE_TAG = " [ON]",
 		TAB_MOVE = "MOVEMENT", TAB_PLAYER = "PLAYERS",
+		EXTRA_BTN = "EXTRA TOOLS", EXTRA_TITLE = "EXTRA TOOLS",
 		NOCLIP = "NOCLIP", NOCLIP_LOCK = "NOCLIP: ON (LOCKED)", NOCLIP_NO_OFF = "FLINGING - CAN'T OFF",
 		FLOAT = "FLOAT PAD", FLOAT_CLIP = "PAD CLIP", FLOAT_NEED = "ENABLE PAD FIRST!",
 		UP = "UP", DOWN = "DOWN",
 		FLOAT_THICK = "PAD THICKNESS: ", FLOAT_SIZE = "PAD SIZE: ",
 		SPEED = "SPEED", JUMP = "JUMP",
-		LAUNCH = "LAUNCH SELF", FUN = "VISUAL FUN",
-		LAUNCH_POWER = "POWER: ", AIM_END_ON = "STOP END CAM", AIM_END_OFF = "VIEW ENDPOINT",
-		FIRE = "FIRE!", ANGLE = "ANGLE: ",
 		TARGET = "TARGET: ", NO_TARGET = "NONE",
 		PLAYER_LIST = "PLAYER LIST", SPY = "SPY", TP = "TELEPORT", CANCEL = "CANCEL", PICK = "PICK",
 		SAVE_POS = "SAVE POS", SAVED = "SAVED!", GO_POS = "GO BACK",
@@ -62,16 +52,14 @@ local LANGS = {
 		CLOSE_TITLE = "CLOSE TRE HUB?", YES = "YES", NO = "NO",
 	},
 	fr = {
-		ON = "ON", OFF = "OFF",
+		ON = "ON", OFF = "OFF", ACTIVE_TAG = " [ACTIF]",
 		TAB_MOVE = "MOUVEMENT", TAB_PLAYER = "JOUEURS",
+		EXTRA_BTN = "OUTILS EXTRA", EXTRA_TITLE = "OUTILS EXTRA",
 		NOCLIP = "NOCLIP", NOCLIP_LOCK = "NOCLIP: ON (BLOQUÉ)", NOCLIP_NO_OFF = "EN COURS - IMPOSSIBLE",
 		FLOAT = "PLATEFORME", FLOAT_CLIP = "TRAVERSER", FLOAT_NEED = "ACTIVEZ D'ABORD!",
 		UP = "HAUT", DOWN = "BAS",
 		FLOAT_THICK = "ÉPAISSEUR: ", FLOAT_SIZE = "TAILLE: ",
 		SPEED = "SPEED", JUMP = "JUMP",
-		LAUNCH = "LANCER", FUN = "EFFETS",
-		LAUNCH_POWER = "PUISSANCE: ", AIM_END_ON = "ARRÊTER CAM", AIM_END_OFF = "VOIR LA FIN",
-		FIRE = "TIRER !", ANGLE = "ANGLE: ",
 		TARGET = "CIBLE: ", NO_TARGET = "AUCUNE",
 		PLAYER_LIST = "LISTE JOUEURS", SPY = "ESPION", TP = "TÉLÉPORTER", CANCEL = "ANNULER", PICK = "CHOISIR",
 		SAVE_POS = "SAUVER POS", SAVED = "SAUVÉ !", GO_POS = "RETOUR POS",
@@ -100,24 +88,16 @@ local DEFAULT_WALK_SPEED = 16
 local DEFAULT_JUMP_POWER = 50
 local DEFAULT_JUMP_HEIGHT = 7.2
 local DEFAULT_FLOAT_SPEED, DEFAULT_FLING_FORCE, MAX_FLING_FORCE = 20, 2500, 10000
-local DEFAULT_LAUNCH_POWER, MIN_LAUNCH_POWER, MAX_LAUNCH_POWER = 140, 25, 400
-local DEFAULT_LAUNCH_ANGLE, MIN_LAUNCH_ANGLE, MAX_LAUNCH_ANGLE = 25, 0, 90
-local TRAJECTORY_STEPS, TRAJECTORY_DT = 30, 0.05
-local MENU_OPEN_TIME, MENU_CLOSE_TIME, FADE_IN_TIME, FADE_OUT_TIME = 0.3, 0.3, 0.6, 0.6
+local FADE_OUT_TIME = 0.6
 local MAX_SHARDS, SHARD_LIFETIME = 70, 4.5
-local MIN_FUN_SIZE, MAX_FUN_SIZE = 14, 72
-local MIN_FUN_SPAWN_DELAY, MAX_FUN_SPAWN_DELAY, MIN_FUN_LIFE, MAX_FUN_LIFE = 0.25, 1.2, 6.0, 8.0
 local FLING_SWITCH_INTERVAL = 5.0
 
-local flingForce, noclipOn, funOn, isCleanedUp, isShattering = DEFAULT_FLING_FORCE, false, false, false, false
+local flingForce, noclipOn, isCleanedUp, isShattering = DEFAULT_FLING_FORCE, false, false, false
 local collisionStates, floatClipWorldStates, connections, rainbowGradients = {}, {}, {}, {}
 local rainbowAngle = 0
 
 local customWalkSpeed = nil
 local customJumpVal = nil
-
-local launchModeOn, launchPower, launchAngleDeg = false, DEFAULT_LAUNCH_POWER, DEFAULT_LAUNCH_ANGLE
-local predictedEndPos, lockedEndCamCFrame, aimEndCamEnabled, trajectoryFolder, trajectorySegments = nil, nil, false, nil, {}
 
 local selectedPlayer, selectedFlingPlayers, flingOn, flingToken, flingReturnCFrame = nil, {}, false, 0, nil
 local flingAngle, flingSpinAttachment, flingAngularVelocity, flingCamActive = 0, nil, nil, false
@@ -128,11 +108,23 @@ local permTpOn, teleporting, teleportReturnCFrame, teleportToken, savedCheckpoin
 local floatThickness, floatSideSize, floatOn, floatUp, floatDown, floatClipOn = 2, 35, false, false, false, false
 local floatPlatform, floatHeight, floatSpeed = nil, nil, DEFAULT_FLOAT_SPEED
 
-local function trackConn(c) if c then table.insert(connections, c) end return c end
+local pinnedButtons = {}
+local setFloatUpState, setFloatDownState, refreshAllActiveIndicators
+local toggleNoclip, toggleFloat, toggleFloatClip
+local toggleSpy, triggerTeleport, triggerSavePos, triggerGoPos, toggleFling
+
+local function trackConn(c)
+	if c then
+		table.insert(connections, c)
+	end
+	return c
+end
+
 local function getHumanoid()
 	local ch = player.Character
 	return ch and ch:FindFirstChildOfClass("Humanoid") or nil
 end
+
 local function getRoot()
 	local ch = player.Character
 	return ch and ch:FindFirstChild("HumanoidRootPart") or nil
@@ -189,7 +181,9 @@ local function zeroCharacterMomentum()
 			h.PlatformStand = false
 			h.Sit = false
 			h.AutoRotate = true
-			if h:GetState() == Enum.HumanoidStateType.Physics or h:GetState() == Enum.HumanoidStateType.FallingDown or h:GetState() == Enum.HumanoidStateType.Ragdoll then
+			if h:GetState() == Enum.HumanoidStateType.Physics
+				or h:GetState() == Enum.HumanoidStateType.FallingDown
+				or h:GetState() == Enum.HumanoidStateType.Ragdoll then
 				h:ChangeState(Enum.HumanoidStateType.GettingUp)
 			end
 		end
@@ -204,12 +198,20 @@ local function tweenGuiTrans(obj, dur, bgT, stT)
 	if not obj or not obj.Parent then return end
 	local function applyOne(x)
 		local p = {}
-		if x:IsA("GuiObject") and bgT ~= nil then p.BackgroundTransparency = bgT end
-		if x:IsA("UIStroke") and stT ~= nil then p.Transparency = stT end
-		if next(p) then TweenService:Create(x, TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), p):Play() end
+		if x:IsA("GuiObject") and bgT ~= nil then
+			p.BackgroundTransparency = bgT
+		end
+		if x:IsA("UIStroke") and stT ~= nil then
+			p.Transparency = stT
+		end
+		if next(p) then
+			TweenService:Create(x, TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), p):Play()
+		end
 	end
 	applyOne(obj)
-	for _, d in ipairs(obj:GetDescendants()) do applyOne(d) end
+	for _, d in ipairs(obj:GetDescendants()) do
+		applyOne(d)
+	end
 end
 
 local function makeCorner(parent, r)
@@ -231,7 +233,7 @@ local RAINBOW_SEQ = ColorSequence.new({
 local function attachRainbow(guiObj, thick, radius)
 	local st = Instance.new("UIStroke")
 	st.Name = "TRE_RAINBOW_STROKE"
-	st.Thickness = thick or 2.5
+	st.Thickness = thick or 2
 	st.Color = Color3.new(1, 1, 1)
 	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	st.LineJoinMode = Enum.LineJoinMode.Round
@@ -240,7 +242,9 @@ local function attachRainbow(guiObj, thick, radius)
 	g.Name = "TRE_RAINBOW_GRADIENT"
 	g.Color = RAINBOW_SEQ
 	g.Parent = st
-	if radius then makeCorner(guiObj, radius) end
+	if radius then
+		makeCorner(guiObj, radius)
+	end
 	table.insert(rainbowGradients, g)
 	return st, g
 end
@@ -249,7 +253,7 @@ local function makeBtn(parent, text, size, pos, bg, z, fontSize, bold)
 	local b = Instance.new("TextButton")
 	b.Size, b.Position, b.Text = size, pos, text
 	b.Font = bold and Enum.Font.GothamBold or Enum.Font.GothamMedium
-	b.TextSize, b.TextColor3 = fontSize or 13, Color3.new(1, 1, 1)
+	b.TextSize, b.TextColor3 = fontSize or 12, Color3.new(1, 1, 1)
 	b.BackgroundColor3, b.ZIndex, b.Parent = bg or Color3.fromRGB(55, 65, 90), z or 6, parent
 	makeCorner(b, 7)
 	return b
@@ -261,7 +265,7 @@ local function makeLbl(parent, text, size, pos, z, fontSize, color, bold)
 	l.BackgroundTransparency = 1
 	l.TextColor3 = color or Color3.new(1, 1, 1)
 	l.Font = bold and Enum.Font.GothamBold or Enum.Font.GothamMedium
-	l.TextSize, l.TextXAlignment, l.ZIndex, l.Parent = fontSize or 14, Enum.TextXAlignment.Left, z or 6, parent
+	l.TextSize, l.TextXAlignment, l.ZIndex, l.Parent = fontSize or 13, Enum.TextXAlignment.Left, z or 6, parent
 	return l
 end
 
@@ -273,7 +277,7 @@ local function makeTextBox(parent, placeholder, size, pos, z, fontSize)
 	tb.TextColor3 = Color3.new(1, 1, 1)
 	tb.BackgroundColor3 = Color3.fromRGB(40, 45, 62)
 	tb.Font = Enum.Font.GothamMedium
-	tb.TextSize = fontSize or 13
+	tb.TextSize = fontSize or 12
 	tb.ClearTextOnFocus = false
 	tb.ZIndex = z or 6
 	tb.Parent = parent
@@ -303,7 +307,15 @@ end
 
 local function setToggle(btn, prefix, state)
 	btn.Text = prefix .. ": " .. (state and L.ON or L.OFF)
-	btn.BackgroundColor3 = state and Color3.fromRGB(45, 130, 90) or Color3.fromRGB(55, 65, 90)
+	btn.BackgroundColor3 = state and Color3.fromRGB(45, 165, 100) or Color3.fromRGB(55, 65, 90)
+end
+
+local function setPinnedActiveVisual(id, isActive, baseBg)
+	local pin = pinnedButtons[id]
+	if not pin or not pin.Button or not pin.Button.Parent then return end
+	local baseLabel = pin.BaseLabel or id
+	pin.Button.Text = isActive and (baseLabel .. L.ACTIVE_TAG) or baseLabel
+	pin.Button.BackgroundColor3 = isActive and Color3.fromRGB(45, 175, 105) or (baseBg or Color3.fromRGB(30, 36, 54))
 end
 
 local function bindHorizontalSlider(track, fill, knob, minV, maxV, initV, stepV, onChange, scrollLock)
@@ -341,7 +353,11 @@ local function bindHorizontalSlider(track, fill, knob, minV, maxV, initV, stepV,
 			if scrollLock and scrollLock.Parent then scrollLock.ScrollingEnabled = true end
 		end
 	end))
-	task.defer(function() if not isCleanedUp and track.Parent then applyVal(initV) end end)
+	task.defer(function()
+		if not isCleanedUp and track.Parent then
+			applyVal(initV)
+		end
+	end)
 	return applyVal
 end
 
@@ -361,40 +377,262 @@ local function createSlider(parent, xOff, w, y, minV, maxV, initV, stepV, cb)
 end
 
 local gui = Instance.new("ScreenGui")
-gui.Name, gui.ResetOnSpawn, gui.ZIndexBehavior, gui.Parent = "TRE_HUB", false, Enum.ZIndexBehavior.Sibling, playerGui
+gui.Name = "TRE_HUB"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = playerGui
+
+local function createPinnedAction(id, labelText, opts)
+	if pinnedButtons[id] then return pinnedButtons[id] end
+	opts = opts or {}
+
+	local btn = Instance.new("TextButton")
+	btn.Name = "TRE_PIN_" .. id
+	btn.Size = UDim2.fromOffset(opts.w or 108, opts.h or 34)
+	btn.AnchorPoint = Vector2.new(0.5, 0.5)
+	btn.Position = opts.pos or UDim2.fromScale(0.5, 0.5)
+	btn.Text = labelText
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 10
+	btn.TextColor3 = Color3.new(1, 1, 1)
+	btn.BackgroundColor3 = opts.bg or Color3.fromRGB(30, 36, 54)
+	btn.Active = true
+	btn.ZIndex = 40
+	btn.Parent = gui
+	makeCorner(btn, 8)
+	attachRainbow(btn, 2, 8)
+
+	-- Mặc định ĐỎ: mở khóa kéo nút nổi; bấm đổi qua XANH LÁ: khóa vị trí để bấm bật/tắt
+	local canDragFloating = true
+
+	local modeDot = Instance.new("TextButton")
+	modeDot.Name = "TRE_PIN_MODE_DOT_" .. id
+	modeDot.Size = UDim2.fromOffset(16, 16)
+	modeDot.AnchorPoint = Vector2.new(0.5, 0.5)
+	modeDot.Position = UDim2.new(1, -2, 0, 2)
+	modeDot.Text = ""
+	modeDot.ZIndex = 43
+	modeDot.Parent = btn
+	makeCorner(modeDot, 999)
+
+	local dotStroke = Instance.new("UIStroke")
+	dotStroke.Thickness = 1.5
+	dotStroke.Color = Color3.fromRGB(20, 20, 30)
+	dotStroke.Parent = modeDot
+
+	local function refreshModeDot()
+		if canDragFloating then
+			modeDot.BackgroundColor3 = Color3.fromRGB(225, 55, 55)
+		else
+			modeDot.BackgroundColor3 = Color3.fromRGB(45, 205, 110)
+		end
+	end
+	refreshModeDot()
+
+	local dragging, moved, dragStart, startPos, holdTriggered = false, false, nil, nil, false
+
+	trackConn(modeDot.MouseButton1Click:Connect(function()
+		if isCleanedUp or isShattering then return end
+		canDragFloating = not canDragFloating
+		refreshModeDot()
+	end))
+
+	trackConn(btn.InputBegan:Connect(function(inp)
+		if isCleanedUp or isShattering then return end
+		if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging, moved, holdTriggered, dragStart, startPos = true, false, false, inp.Position, btn.Position
+			if opts.onPress and not canDragFloating then
+				holdTriggered = true
+				opts.onPress()
+			end
+		end
+	end))
+
+	trackConn(UIS.InputChanged:Connect(function(inp)
+		if isCleanedUp or isShattering or not dragging then return end
+		if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseMovement then
+			local delta = inp.Position - dragStart
+			if delta.Magnitude >= 8 then
+				moved = true
+				if holdTriggered and opts.onRelease then
+					holdTriggered = false
+					opts.onRelease()
+				end
+			end
+			if moved and canDragFloating then
+				btn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+			end
+		end
+	end))
+
+	trackConn(UIS.InputEnded:Connect(function(inp)
+		if not dragging then return end
+		if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging = false
+			if holdTriggered and opts.onRelease then
+				holdTriggered = false
+				opts.onRelease()
+			end
+			task.delay(0.05, function() moved = false end)
+		end
+	end))
+
+	trackConn(btn.MouseButton1Click:Connect(function()
+		if not isCleanedUp and not isShattering and not moved and opts.onClick then
+			opts.onClick()
+		end
+	end))
+
+	local entry = {
+		Button = btn,
+		BaseLabel = labelText,
+		BaseBg = opts.bg or Color3.fromRGB(30, 36, 54),
+		Destroy = function()
+			pinnedButtons[id] = nil
+			if btn and btn.Parent then
+				pcall(function() btn:Destroy() end)
+			end
+		end,
+	}
+	pinnedButtons[id] = entry
+	if refreshAllActiveIndicators then refreshAllActiveIndicators() end
+	return entry
+end
+
+local function attachPlusBadge(parentBtn, id, labelText, opts, zIdx)
+	local plusBtn = Instance.new("TextButton")
+	plusBtn.Name = "TRE_PLUS_" .. id
+	plusBtn.Size = UDim2.fromOffset(18, 18)
+	plusBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+	plusBtn.Position = UDim2.new(1, -2, 0, 2)
+	plusBtn.Text = "+"
+	plusBtn.Font = Enum.Font.GothamBold
+	plusBtn.TextSize = 13
+	plusBtn.TextColor3 = Color3.new(1, 1, 1)
+	plusBtn.BackgroundColor3 = Color3.fromRGB(45, 155, 105)
+	plusBtn.ZIndex = (zIdx or parentBtn.ZIndex or 8) + 2
+	plusBtn.Parent = parentBtn
+	makeCorner(plusBtn, 999)
+
+	local plusStroke = Instance.new("UIStroke")
+	plusStroke.Thickness = 1.5
+	plusStroke.Color = Color3.fromRGB(20, 20, 30)
+	plusStroke.Parent = plusBtn
+
+	trackConn(plusBtn.MouseButton1Click:Connect(function()
+		if isCleanedUp or isShattering then return end
+		if pinnedButtons[id] then
+			pinnedButtons[id].Destroy()
+			plusBtn.Text = "+"
+			plusBtn.BackgroundColor3 = Color3.fromRGB(45, 155, 105)
+		else
+			createPinnedAction(id, labelText, opts)
+			plusBtn.Text = "-"
+			plusBtn.BackgroundColor3 = Color3.fromRGB(185, 65, 65)
+		end
+	end))
+
+	return plusBtn
+end
+
+local function clearPinnedButtons()
+	for id, item in pairs(pinnedButtons) do
+		pinnedButtons[id] = nil
+		if item and item.Button and item.Button.Parent then
+			pcall(function() item.Button:Destroy() end)
+		end
+	end
+end
 
 local frame = Instance.new("Frame")
-frame.Size, frame.Position = UDim2.fromOffset(310, 305), UDim2.new(0.5, -155, 0.22, 0)
-frame.BackgroundColor3, frame.Active, frame.ClipsDescendants, frame.Visible, frame.ZIndex, frame.Parent = Color3.fromRGB(25, 25, 35), true, false, false, 4, gui
-attachRainbow(frame, 2.5, 16)
+frame.Name = "TRE_MAIN_FRAME"
+frame.Size = UDim2.fromOffset(255, 255)
+frame.Position = UDim2.new(0.5, -127, 0.25, 0)
+frame.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
+frame.Active = true
+frame.ClipsDescendants = false
+frame.Visible = false
+frame.ZIndex = 12
+frame.Parent = gui
+attachRainbow(frame, 2, 14)
 
-local mainMenuScale = Instance.new("UIScale")
-mainMenuScale.Scale, mainMenuScale.Parent = 0, frame
+local extraFrame = Instance.new("Frame")
+extraFrame.Name = "TRE_EXTRA_FRAME"
+extraFrame.Size = UDim2.fromOffset(220, 255)
+extraFrame.Position = UDim2.new(0.5, 136, 0.25, 0)
+extraFrame.BackgroundColor3 = Color3.fromRGB(24, 26, 38)
+extraFrame.Active = true
+extraFrame.ClipsDescendants = false
+extraFrame.Visible = false
+extraFrame.ZIndex = 13
+extraFrame.Parent = gui
+attachRainbow(extraFrame, 2, 14)
+
+local extraHeader = Instance.new("Frame")
+extraHeader.Size = UDim2.new(1, 0, 0, 36)
+extraHeader.BackgroundTransparency = 1
+extraHeader.Active = true
+extraHeader.ZIndex = 14
+extraHeader.Parent = extraFrame
+
+makeLbl(extraHeader, L.EXTRA_TITLE, UDim2.fromOffset(155, 26), UDim2.fromOffset(12, 8), 14, 14, nil, true)
+local closeExtraBtn = makeBtn(extraHeader, "X", UDim2.fromOffset(26, 26), UDim2.new(1, -36, 0, 8), Color3.fromRGB(140, 55, 65), 15, 13, true)
+trackConn(closeExtraBtn.MouseButton1Click:Connect(function() extraFrame.Visible = false end))
+
+local extraScroll = Instance.new("ScrollingFrame")
+extraScroll.Name = "ExtraScroll"
+extraScroll.Size = UDim2.new(1, -16, 1, -44)
+extraScroll.Position = UDim2.fromOffset(8, 38)
+extraScroll.BackgroundTransparency = 1
+extraScroll.BorderSizePixel = 0
+extraScroll.ScrollBarThickness = 4
+extraScroll.ScrollBarImageColor3 = Color3.fromRGB(45, 170, 110)
+extraScroll.CanvasSize = UDim2.new(0, 0, 0, 200)
+extraScroll.ZIndex = 14
+extraScroll.Parent = extraFrame
 
 local header = Instance.new("Frame")
-header.Size, header.BackgroundColor3, header.BorderSizePixel, header.Active, header.ZIndex, header.Parent = UDim2.new(1, 0, 0, 40), Color3.fromRGB(25, 25, 35), 0, true, 5, frame
-makeCorner(header, 16)
+header.Size = UDim2.new(1, 0, 0, 38)
+header.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
+header.BorderSizePixel = 0
+header.Active = true
+header.ZIndex = 13
+header.Parent = frame
+makeCorner(header, 14)
 
-makeLbl(header, "TRE HUB", UDim2.fromOffset(190, 26), UDim2.fromOffset(14, 7), 6, 20, nil, true)
-local closeButton = makeBtn(header, "X", UDim2.fromOffset(30, 26), UDim2.new(1, -38, 0, 7), Color3.fromRGB(150, 50, 50), 6, 15, true)
+makeLbl(header, "TRE HUB", UDim2.fromOffset(165, 24), UDim2.fromOffset(12, 7), 14, 18, nil, true)
+local closeButton = makeBtn(header, "X", UDim2.fromOffset(28, 24), UDim2.new(1, -36, 0, 7), Color3.fromRGB(150, 50, 50), 14, 13, true)
 
 local tabBar = Instance.new("Frame")
-tabBar.Size, tabBar.Position, tabBar.BackgroundTransparency, tabBar.ZIndex, tabBar.Parent = UDim2.new(1, -24, 0, 30), UDim2.fromOffset(12, 42), 1, 5, frame
+tabBar.Size = UDim2.new(1, -20, 0, 28)
+tabBar.Position = UDim2.fromOffset(10, 40)
+tabBar.BackgroundTransparency = 1
+tabBar.ZIndex = 13
+tabBar.Parent = frame
 
-local moveTabBtn = makeBtn(tabBar, L.TAB_MOVE, UDim2.new(0.5, -4, 1, 0), UDim2.fromOffset(0, 0), Color3.fromRGB(45, 130, 90), 6, 13, true)
-local playerTabBtn = makeBtn(tabBar, L.TAB_PLAYER, UDim2.new(0.5, -4, 1, 0), UDim2.new(0.5, 4, 0, 0), Color3.fromRGB(55, 65, 90), 6, 13, true)
+local moveTabBtn = makeBtn(tabBar, L.TAB_MOVE, UDim2.new(0.5, -3, 1, 0), UDim2.fromOffset(0, 0), Color3.fromRGB(45, 130, 90), 14, 11, true)
+local playerTabBtn = makeBtn(tabBar, L.TAB_PLAYER, UDim2.new(0.5, -3, 1, 0), UDim2.new(0.5, 3, 0, 0), Color3.fromRGB(55, 65, 90), 14, 11, true)
 
 local function makePage(name, canvasH, vis)
 	local p = Instance.new("ScrollingFrame")
-	p.Name, p.Size, p.Position = name, UDim2.new(1, 0, 1, -78), UDim2.fromOffset(0, 78)
-	p.BackgroundTransparency, p.BorderSizePixel, p.Active, p.ScrollBarThickness = 1, 0, true, 5
-	p.ScrollBarImageColor3, p.ScrollingDirection = Color3.fromRGB(45, 170, 110), Enum.ScrollingDirection.Y
-	p.CanvasSize, p.Visible, p.ZIndex, p.Parent = UDim2.new(0, 0, 0, canvasH), vis, 5, frame
+	p.Name = name
+	p.Size = UDim2.new(1, 0, 1, -74)
+	p.Position = UDim2.fromOffset(0, 74)
+	p.BackgroundTransparency = 1
+	p.BorderSizePixel = 0
+	p.Active = true
+	p.ScrollBarThickness = 4
+	p.ScrollBarImageColor3 = Color3.fromRGB(45, 170, 110)
+	p.ScrollingDirection = Enum.ScrollingDirection.Y
+	p.CanvasSize = UDim2.new(0, 0, 0, canvasH)
+	p.Visible = vis
+	p.ZIndex = 13
+	p.Parent = frame
 	return p
 end
 
-local movePage = makePage("MovePage", 240, true)
-local playerPage = makePage("PlayerPage", 240, false)
+local movePage = makePage("MovePage", 180, true)
+local playerPage = makePage("PlayerPage", 230, false)
 
 local function setActiveTab(isMove)
 	movePage.Visible, playerPage.Visible = isMove, not isMove
@@ -405,44 +643,27 @@ trackConn(moveTabBtn.MouseButton1Click:Connect(function() setActiveTab(true) end
 trackConn(playerTabBtn.MouseButton1Click:Connect(function() setActiveTab(false) end))
 
 local orb = Instance.new("TextButton")
-orb.Name, orb.Size, orb.AnchorPoint = "TRE_ORB", UDim2.fromOffset(56, 56), Vector2.new(1, 1)
-orb.Position, orb.BackgroundColor3, orb.Text = UDim2.new(1, -20, 1, -20), Color3.fromRGB(0, 0, 0), "TRE"
-orb.TextSize, orb.Font, orb.TextColor3, orb.Active, orb.ZIndex, orb.Parent = 12, Enum.Font.GothamBold, Color3.new(1, 1, 1), true, 12, gui
+orb.Name = "TRE_ORB"
+orb.Size = UDim2.fromOffset(58, 58)
+orb.AnchorPoint = Vector2.new(0.5, 0.5)
+orb.Position = UDim2.new(0.85, 0, 0.75, 0)
+orb.BackgroundColor3 = Color3.fromRGB(15, 18, 28)
+orb.Text = "TRE"
+orb.TextSize = 13
+orb.Font = Enum.Font.GothamBold
+orb.TextColor3 = Color3.new(1, 1, 1)
+orb.Active = true
+orb.ZIndex = 50
+orb.Parent = gui
 makeCorner(orb, 999)
 attachRainbow(orb, 2.5)
 
-local noclipButton = makeBtn(movePage, L.NOCLIP .. ": " .. L.OFF, UDim2.fromOffset(274, 30), UDim2.fromOffset(14, 10))
-local floatButton = makeBtn(movePage, L.FLOAT .. ": " .. L.OFF, UDim2.fromOffset(134, 30), UDim2.fromOffset(14, 48))
-local floatClipBtn = makeBtn(movePage, L.FLOAT_CLIP .. ": " .. L.OFF, UDim2.fromOffset(134, 30), UDim2.fromOffset(154, 48))
-local upButton = makeBtn(movePage, L.UP, UDim2.fromOffset(134, 30), UDim2.fromOffset(14, 86))
-local downButton = makeBtn(movePage, L.DOWN, UDim2.fromOffset(134, 30), UDim2.fromOffset(154, 86))
-
-local floatThickLabel = makeLbl(movePage, L.FLOAT_THICK .. "2", UDim2.fromOffset(274, 22), UDim2.fromOffset(14, 124))
-floatThickLabel.Visible = false
-local floatThickSlider = createSlider(movePage, 14, 274, 150, 2, 8, floatThickness, 1, function(v)
-	local d = v - floatThickness
-	floatThickness = v
-	floatThickLabel.Text = L.FLOAT_THICK .. v
-	if floatOn and floatPlatform and floatPlatform.Parent then
-		if floatHeight then floatHeight -= d * 0.5 end
-		floatPlatform.Size = Vector3.new(floatSideSize, floatThickness, floatSideSize)
-		if floatHeight then floatPlatform.Position = Vector3.new(floatPlatform.Position.X, floatHeight, floatPlatform.Position.Z) end
-	end
-end)
-floatThickSlider.SetVisible(false)
-
-local floatSizeLabel = makeLbl(movePage, L.FLOAT_SIZE .. "35x35", UDim2.fromOffset(274, 22), UDim2.fromOffset(14, 170))
-floatSizeLabel.Visible = false
-local floatSizeSlider = createSlider(movePage, 14, 274, 196, 20, 60, floatSideSize, 5, function(v)
-	floatSideSize = v
-	floatSizeLabel.Text = L.FLOAT_SIZE .. v .. "x" .. v
-	if floatOn and floatPlatform and floatPlatform.Parent then floatPlatform.Size = Vector3.new(floatSideSize, floatThickness, floatSideSize) end
-end)
-floatSizeSlider.SetVisible(false)
-
--- Ô NHẬP SPEED & JUMP (JUMP LÀM Y HỆT SPEED)
-local speedBox = makeTextBox(movePage, L.SPEED .. " (" .. DEFAULT_WALK_SPEED .. ")", UDim2.fromOffset(134, 30), UDim2.fromOffset(14, 124), 6, 13)
-local jumpBox = makeTextBox(movePage, L.JUMP, UDim2.fromOffset(134, 30), UDim2.fromOffset(154, 124), 6, 13)
+local noclipButton = makeBtn(movePage, L.NOCLIP .. ": " .. L.OFF, UDim2.fromOffset(229, 28), UDim2.fromOffset(10, 6), nil, 14, 11, true)
+local floatButton = makeBtn(movePage, L.FLOAT .. ": " .. L.OFF, UDim2.fromOffset(229, 28), UDim2.fromOffset(10, 40), nil, 14, 11, true)
+local speedBox = makeTextBox(movePage, L.SPEED .. " (" .. DEFAULT_WALK_SPEED .. ")", UDim2.fromOffset(112, 28), UDim2.fromOffset(10, 74), 14, 11)
+local jumpBox = makeTextBox(movePage, L.JUMP .. " (" .. DEFAULT_JUMP_POWER .. ")", UDim2.fromOffset(111, 28), UDim2.fromOffset(128, 74), 14, 11)
+local openExtraFromMove = makeBtn(movePage, L.EXTRA_BTN, UDim2.fromOffset(229, 28), UDim2.fromOffset(10, 108), Color3.fromRGB(45, 110, 145), 14, 11, true)
+trackConn(openExtraFromMove.MouseButton1Click:Connect(function() extraFrame.Visible = not extraFrame.Visible end))
 
 bindDigitsOnlyBox(speedBox, function(digits)
 	if digits == "" then
@@ -472,278 +693,42 @@ bindDigitsOnlyBox(jumpBox, function(digits)
 	end
 end)
 
-local launchToggleBtn = makeBtn(movePage, L.LAUNCH .. ": " .. L.OFF, UDim2.fromOffset(274, 30), UDim2.fromOffset(14, 162))
-local funButton = makeBtn(movePage, L.FUN .. ": " .. L.OFF, UDim2.fromOffset(274, 30), UDim2.fromOffset(14, 200))
+local floatClipBtn = makeBtn(extraScroll, L.FLOAT_CLIP .. ": " .. L.OFF, UDim2.fromOffset(194, 28), UDim2.fromOffset(4, 4), nil, 15, 11, true)
+local upButton = makeBtn(extraScroll, L.UP, UDim2.fromOffset(94, 28), UDim2.fromOffset(4, 38), nil, 15, 11, true)
+local downButton = makeBtn(extraScroll, L.DOWN, UDim2.fromOffset(94, 28), UDim2.fromOffset(104, 38), nil, 15, 11, true)
+local teleportButton = makeBtn(extraScroll, L.TP, UDim2.fromOffset(194, 28), UDim2.fromOffset(4, 72), Color3.fromRGB(50, 95, 145), 15, 10, true)
+local savePosBtn = makeBtn(extraScroll, L.SAVE_POS, UDim2.fromOffset(94, 28), UDim2.fromOffset(4, 106), nil, 15, 10, true)
+local goPosBtn = makeBtn(extraScroll, L.GO_POS, UDim2.fromOffset(94, 28), UDim2.fromOffset(104, 106), nil, 15, 10, true)
+
+local floatThickLabel = makeLbl(extraScroll, L.FLOAT_THICK .. "2", UDim2.fromOffset(194, 18), UDim2.fromOffset(4, 140), 15, 11)
+floatThickLabel.Visible = false
+local floatThickSlider = createSlider(extraScroll, 4, 192, 160, 2, 8, floatThickness, 1, function(v)
+	local d = v - floatThickness
+	floatThickness = v
+	floatThickLabel.Text = L.FLOAT_THICK .. v
+	if floatOn and floatPlatform and floatPlatform.Parent then
+		if floatHeight then floatHeight -= d * 0.5 end
+		floatPlatform.Size = Vector3.new(floatSideSize, floatThickness, floatSideSize)
+		if floatHeight then floatPlatform.Position = Vector3.new(floatPlatform.Position.X, floatHeight, floatPlatform.Position.Z) end
+	end
+end)
+floatThickSlider.SetVisible(false)
+
+local floatSizeLabel = makeLbl(extraScroll, L.FLOAT_SIZE .. "35x35", UDim2.fromOffset(194, 18), UDim2.fromOffset(4, 178), 15, 11)
+floatSizeLabel.Visible = false
+local floatSizeSlider = createSlider(extraScroll, 4, 192, 198, 20, 60, floatSideSize, 5, function(v)
+	floatSideSize = v
+	floatSizeLabel.Text = L.FLOAT_SIZE .. v .. "x" .. v
+	if floatOn and floatPlatform and floatPlatform.Parent then floatPlatform.Size = Vector3.new(floatSideSize, floatThickness, floatSideSize) end
+end)
+floatSizeSlider.SetVisible(false)
 
 local function updateFloatSlidersVis(vis)
 	floatThickLabel.Visible, floatSizeLabel.Visible = vis, vis
 	floatThickSlider.SetVisible(vis)
 	floatSizeSlider.SetVisible(vis)
-	speedBox.Position = UDim2.fromOffset(14, vis and 228 or 124)
-	jumpBox.Position = UDim2.fromOffset(154, vis and 228 or 124)
-	launchToggleBtn.Position = UDim2.fromOffset(14, vis and 266 or 162)
-	funButton.Position = UDim2.fromOffset(14, vis and 304 or 200)
-	movePage.CanvasSize = UDim2.new(0, 0, 0, vis and 344 or 240)
+	extraScroll.CanvasSize = UDim2.new(0, 0, 0, vis and 228 or 144)
 end
-
-local launchHud = Instance.new("Frame")
-launchHud.Name, launchHud.Size, launchHud.AnchorPoint = "TRE_LAUNCH_HUD", UDim2.fromOffset(252, 128), Vector2.new(0.5, 1)
-launchHud.Position, launchHud.BackgroundColor3, launchHud.BackgroundTransparency = UDim2.new(0.5, 0, 1, -92), Color3.fromRGB(22, 22, 32), 0.1
-launchHud.Active, launchHud.Visible, launchHud.ZIndex, launchHud.Parent = true, false, 12, gui
-attachRainbow(launchHud, 2, 14)
-
-local launchPowerLabel = makeLbl(launchHud, L.LAUNCH_POWER .. DEFAULT_LAUNCH_POWER .. " / " .. MAX_LAUNCH_POWER, UDim2.new(1, -20, 0, 20), UDim2.fromOffset(10, 6), 13, 12, Color3.fromRGB(255, 110, 110), true)
-local aimEndCamBtn = makeBtn(launchHud, L.AIM_END_OFF, UDim2.new(0.5, -14, 0, 36), UDim2.fromOffset(10, 78), Color3.fromRGB(55, 65, 95), 13, 10, true)
-local fireLaunchBtn = makeBtn(launchHud, L.FIRE, UDim2.new(0.5, -14, 0, 36), UDim2.new(0.5, 4, 0, 78), Color3.fromRGB(195, 50, 50), 13, 14, true)
-
-local launchTrack = Instance.new("Frame")
-launchTrack.Size, launchTrack.Position, launchTrack.BackgroundColor3, launchTrack.ZIndex, launchTrack.Parent = UDim2.new(1, -24, 0, 10), UDim2.fromOffset(12, 38), Color3.fromRGB(70, 70, 92), 13, launchHud
-makeCorner(launchTrack, 999)
-local launchFill = Instance.new("Frame")
-launchFill.Size, launchFill.BackgroundColor3, launchFill.ZIndex, launchFill.Parent = UDim2.new(0.5, 0, 1, 0), Color3.fromRGB(235, 65, 65), 14, launchTrack
-makeCorner(launchFill, 999)
-local launchKnob = Instance.new("TextButton")
-launchKnob.Size, launchKnob.AnchorPoint, launchKnob.Position, launchKnob.Text = UDim2.fromOffset(22, 22), Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 0), ""
-launchKnob.BackgroundColor3, launchKnob.ZIndex, launchKnob.Parent = Color3.new(1, 1, 1), 15, launchTrack
-makeCorner(launchKnob, 999)
-
-local anglePanel = Instance.new("Frame")
-anglePanel.Name, anglePanel.Size, anglePanel.AnchorPoint = "TRE_LAUNCH_ANGLE_PANEL", UDim2.fromOffset(78, 228), Vector2.new(1, 0.5)
-anglePanel.Position, anglePanel.BackgroundColor3, anglePanel.BackgroundTransparency = UDim2.new(1, -18, 0.5, 0), Color3.fromRGB(22, 22, 32), 0.12
-anglePanel.Active, anglePanel.Visible, anglePanel.ZIndex, anglePanel.Parent = true, false, 12, gui
-attachRainbow(anglePanel, 2, 12)
-
-local function makeAngleTxt(txt, pos, col, sz)
-	local l = makeLbl(anglePanel, txt, UDim2.new(1, 0, 0, 18), pos, 13, sz or 12, col or Color3.fromRGB(180, 220, 255), true)
-	l.TextXAlignment = Enum.TextXAlignment.Center
-	return l
-end
-makeAngleTxt("90", UDim2.fromOffset(0, 4))
-makeAngleTxt("0", UDim2.new(0, 0, 1, -42))
-local angleValueLabel = makeAngleTxt(L.ANGLE .. DEFAULT_LAUNCH_ANGLE, UDim2.new(0, 0, 1, -22), Color3.fromRGB(90, 235, 160), 11)
-
-local angleVerticalLine = Instance.new("Frame")
-angleVerticalLine.Name, angleVerticalLine.Size, angleVerticalLine.Position = "TRE_ANGLE_VERTICAL_LINE", UDim2.fromOffset(4, 152), UDim2.new(0.5, -2, 0, 26)
-angleVerticalLine.BackgroundColor3, angleVerticalLine.BorderSizePixel, angleVerticalLine.ZIndex, angleVerticalLine.Parent = Color3.fromRGB(255, 85, 85), 0, 13, anglePanel
-makeCorner(angleVerticalLine, 999)
-
-local angleKnob = Instance.new("TextButton")
-angleKnob.Size, angleKnob.AnchorPoint, angleKnob.Position, angleKnob.Text = UDim2.fromOffset(20, 20), Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 1, 0), ""
-angleKnob.BackgroundColor3, angleKnob.ZIndex, angleKnob.Parent = Color3.new(1, 1, 1), 15, angleVerticalLine
-makeCorner(angleKnob, 999)
-
-local function setLaunchAngleValue(rawDeg)
-	launchAngleDeg = math.clamp(math.floor(rawDeg + 0.5), MIN_LAUNCH_ANGLE, MAX_LAUNCH_ANGLE)
-	local a = (launchAngleDeg - MIN_LAUNCH_ANGLE) / math.max(MAX_LAUNCH_ANGLE - MIN_LAUNCH_ANGLE, 1)
-	angleKnob.Position = UDim2.new(0.5, 0, 1 - a, 0)
-	angleValueLabel.Text = L.ANGLE .. launchAngleDeg
-end
-setLaunchAngleValue(DEFAULT_LAUNCH_ANGLE)
-
-local angleDragging = false
-local function setAngleFromY(y)
-	local a = math.clamp((y - angleVerticalLine.AbsolutePosition.Y) / math.max(angleVerticalLine.AbsoluteSize.Y, 1), 0, 1)
-	setLaunchAngleValue(MIN_LAUNCH_ANGLE + (1 - a) * (MAX_LAUNCH_ANGLE - MIN_LAUNCH_ANGLE))
-end
-trackConn(angleVerticalLine.InputBegan:Connect(function(inp)
-	if not isCleanedUp and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1) then angleDragging = true; setAngleFromY(inp.Position.Y) end
-end))
-trackConn(angleKnob.InputBegan:Connect(function(inp)
-	if not isCleanedUp and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1) then angleDragging = true; setAngleFromY(inp.Position.Y) end
-end))
-trackConn(UIS.InputChanged:Connect(function(inp)
-	if not isCleanedUp and angleDragging and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseMovement) then setAngleFromY(inp.Position.Y) end
-end))
-trackConn(UIS.InputEnded:Connect(function(inp)
-	if angleDragging and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1) then angleDragging = false end
-end))
-
-bindHorizontalSlider(launchTrack, launchFill, launchKnob, MIN_LAUNCH_POWER, MAX_LAUNCH_POWER, DEFAULT_LAUNCH_POWER, 1, function(snapped)
-	launchPower = snapped
-	launchPowerLabel.Text = L.LAUNCH_POWER .. snapped .. " / " .. MAX_LAUNCH_POWER
-end, nil)
-
-local function unbindAimEndCam()
-	lockedEndCamCFrame = nil
-	camera = workspace.CurrentCamera
-	if camera then
-		pcall(function()
-			camera.CameraType = Enum.CameraType.Custom
-			local h = getHumanoid()
-			if h then camera.CameraSubject = h end
-		end)
-	end
-end
-
-local function applyLockedAimEndCam()
-	camera = workspace.CurrentCamera
-	if camera and lockedEndCamCFrame then
-		camera.CameraType = Enum.CameraType.Scriptable
-		camera.CFrame = lockedEndCamCFrame
-	end
-end
-
-local function setAimEndCamMode(en)
-	aimEndCamEnabled = en and launchModeOn and true or false
-	aimEndCamBtn.Text = aimEndCamEnabled and L.AIM_END_ON or L.AIM_END_OFF
-	aimEndCamBtn.BackgroundColor3 = aimEndCamEnabled and Color3.fromRGB(45, 130, 90) or Color3.fromRGB(55, 65, 95)
-	if not aimEndCamEnabled then unbindAimEndCam(); return end
-	local r = getRoot()
-	local ep = predictedEndPos or (r and r.Position)
-	if not ep then aimEndCamEnabled = false; unbindAimEndCam(); return end
-	local anc = (r and r.Position) or ep
-	local fd = Vector3.new(ep.X - anc.X, 0, ep.Z - anc.Z)
-	fd = (fd.Magnitude < 0.1) and Vector3.new(0, 0, -1) or fd.Unit
-	local cp = ep + Vector3.new(0, 2.5, 0)
-	lockedEndCamCFrame = CFrame.lookAt(cp, cp + fd * 18 - Vector3.new(0, 2.0, 0))
-	applyLockedAimEndCam()
-end
-
-local function clearTrajectory()
-	for _, s in ipairs(trajectorySegments) do if s and s.Parent then pcall(function() s:Destroy() end) end end
-	table.clear(trajectorySegments)
-	if trajectoryFolder and trajectoryFolder.Parent then pcall(function() trajectoryFolder:Destroy() end) end
-	trajectoryFolder = nil
-end
-
-local function getLaunchOriginVel()
-	local r = getRoot()
-	if not r then return nil, nil end
-	local lf = Vector3.zero
-	if not aimEndCamEnabled then
-		camera = workspace.CurrentCamera
-		if camera then local cl = camera.CFrame.LookVector; lf = Vector3.new(cl.X, 0, cl.Z) end
-	end
-	if lf.Magnitude < 0.05 then local rl = r.CFrame.LookVector; lf = Vector3.new(rl.X, 0, rl.Z) end
-	lf = (lf.Magnitude < 0.05) and Vector3.new(0, 0, -1) or lf.Unit
-	local rad = math.rad(launchAngleDeg)
-	return r.Position + Vector3.new(0, 0.4, 0), (lf * math.cos(rad) + Vector3.new(0, math.sin(rad), 0)).Unit * launchPower
-end
-
-local function updateTrajectory()
-	if not launchModeOn or isCleanedUp or isShattering then clearTrajectory(); predictedEndPos = nil; return end
-	local orig, v0 = getLaunchOriginVel()
-	if not orig or not v0 then clearTrajectory(); predictedEndPos = nil; return end
-	if not trajectoryFolder or not trajectoryFolder.Parent then
-		trajectoryFolder = Instance.new("Folder"); trajectoryFolder.Name = "TRE_TRAJECTORY_RED"; trajectoryFolder.Parent = workspace
-	end
-	while #trajectorySegments < TRAJECTORY_STEPS do
-		local s = Instance.new("Part")
-		s.Anchored, s.CanCollide, s.CanTouch, s.CanQuery, s.CastShadow = true, false, false, false, false
-		s.Material, s.Color, s.Size, s.Parent = Enum.Material.Neon, Color3.fromRGB(255, 35, 35), Vector3.new(0.24, 0.24, 1), trajectoryFolder
-		table.insert(trajectorySegments, s)
-	end
-	local g = workspace.Gravity
-	local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude
-	local ign = { trajectoryFolder }
-	if player.Character then table.insert(ign, player.Character) end
-	if floatPlatform then table.insert(ign, floatPlatform) end
-	rp.FilterDescendantsInstances = ign
-	local prev, ep, hitAny = orig, orig, false
-	for i = 1, TRAJECTORY_STEPS do
-		local t = i * TRAJECTORY_DT
-		local np = orig + v0 * t + Vector3.new(0, -0.5 * g * t * t, 0)
-		local seg, del = trajectorySegments[i], np - prev
-		local hr = workspace:Raycast(prev, del, rp)
-		if hr then np = hr.Position; del = np - prev; ep = np; hitAny = true end
-		local dist = del.Magnitude
-		if seg and seg.Parent then
-			if dist > 0.01 then
-				seg.Size, seg.CFrame = Vector3.new(0.24, 0.24, dist), CFrame.lookAt(prev + del * 0.5, np)
-				seg.Transparency = (i == TRAJECTORY_STEPS or hitAny) and 0.05 or 0.18
-			else
-				seg.Size, seg.Transparency = Vector3.new(0.05, 0.05, 0.05), 1
-			end
-		end
-		prev = np
-		if hitAny then
-			for j = i + 1, TRAJECTORY_STEPS do local ex = trajectorySegments[j]; if ex and ex.Parent then ex.Size, ex.Transparency = Vector3.new(0.05, 0.05, 0.05), 1 end end
-			break
-		end
-	end
-	predictedEndPos = hitAny and ep or prev
-end
-
-local function setLaunchMode(en)
-	launchModeOn = en
-	setToggle(launchToggleBtn, L.LAUNCH, launchModeOn)
-	launchHud.Visible, anglePanel.Visible = launchModeOn, launchModeOn
-	if not launchModeOn then setAimEndCamMode(false); clearTrajectory(); predictedEndPos = nil else updateTrajectory() end
-end
-
-trackConn(launchToggleBtn.MouseButton1Click:Connect(function() setLaunchMode(not launchModeOn) end))
-trackConn(aimEndCamBtn.MouseButton1Click:Connect(function() if launchModeOn then setAimEndCamMode(not aimEndCamEnabled) end end))
-trackConn(fireLaunchBtn.MouseButton1Click:Connect(function()
-	if not launchModeOn then return end
-	local r, h = getRoot(), getHumanoid()
-	if not r or not h then return end
-	updateTrajectory()
-	local _, v0 = getLaunchOriginVel()
-	if not v0 then return end
-	setAimEndCamMode(false)
-	pcall(function() h.PlatformStand = false; h:ChangeState(Enum.HumanoidStateType.Jumping); r.Anchored = false; r.AssemblyLinearVelocity = v0 end)
-end))
-
-local funHolder = Instance.new("Frame")
-funHolder.Name, funHolder.Size, funHolder.Position = "TRE_FUN_HOLDER", UDim2.fromScale(1, 1), UDim2.fromScale(0, 0)
-funHolder.BackgroundTransparency, funHolder.ZIndex, funHolder.Parent = 1, 1, gui
-
-local funRng, funLoopToken, activeFunShards = Random.new(), 0, {}
-local SOLID_FUN_COLORS = { Color3.fromRGB(255,60,80), Color3.fromRGB(50,170,255), Color3.fromRGB(50,230,120), Color3.fromRGB(255,205,45), Color3.fromRGB(185,85,255), Color3.fromRGB(255,125,45), Color3.fromRGB(255,255,255) }
-local DUAL_COLOR_PAIRS = { {Color3.fromRGB(255,255,255),Color3.fromRGB(25,25,35)}, {Color3.fromRGB(255,35,65),Color3.fromRGB(25,145,255)}, {Color3.fromRGB(255,130,0),Color3.fromRGB(255,70,185)}, {Color3.fromRGB(30,240,120),Color3.fromRGB(165,60,255)}, {Color3.fromRGB(255,225,30),Color3.fromRGB(255,45,120)}, {Color3.fromRGB(0,235,255),Color3.fromRGB(255,70,40)} }
-
-local function clearFunShards()
-	for s in pairs(activeFunShards) do activeFunShards[s] = nil; if s and s.Parent then pcall(function() s:Destroy() end) end end
-end
-
-local function applyShardColor(s, m)
-	if not s or not s.Parent or not m then return end
-	local st = s:FindFirstChild("FUN_STROKE")
-	local col = m.solidColor
-	if m.mode == "RAINBOW" then col = Color3.fromHSV((m.phase + (os.clock() - m.bornAt) * m.speed) % 1, 0.92, 1)
-	elseif m.mode == "DUAL" and m.pair then col = m.pair[1]:Lerp(m.pair[2], 0.5 - 0.5 * math.cos((m.phase + (os.clock() - m.bornAt) * m.speed) * math.pi * 2)) end
-	if st and st:IsA("UIStroke") then st.Color = col else s.BackgroundColor3 = col end
-end
-
-local function spawnFunShard()
-	if not funOn or isCleanedUp or isShattering or not funHolder or not funHolder.Parent then return end
-	local vs = funHolder.AbsoluteSize
-	if vs.X < 40 or vs.Y < 40 then return end
-	local sz = funRng:NextInteger(MIN_FUN_SIZE, MAX_FUN_SIZE)
-	local styles = { "CIRCLE", "SQUARE", "DIAMOND", "RING", "BAR" }
-	local stp = styles[funRng:NextInteger(1, #styles)]
-	local s = Instance.new("Frame")
-	s.Name, s.Size, s.BackgroundColor3, s.BackgroundTransparency, s.BorderSizePixel, s.ZIndex = "TRE_FUN_SHARD", UDim2.fromOffset(sz, sz), Color3.new(1, 1, 1), 1, 0, 1
-	if stp == "CIRCLE" then makeCorner(s, 999)
-	elseif stp == "DIAMOND" then s.Rotation = 45; s.Size = UDim2.fromOffset(math.floor(sz * 0.75), math.floor(sz * 0.75))
-	elseif stp == "RING" then makeCorner(s, 999); local st = Instance.new("UIStroke", s); st.Name, st.Thickness, st.Color, st.Transparency = "FUN_STROKE", math.max(2, math.floor(sz * 0.14)), Color3.new(1, 1, 1), 1
-	elseif stp == "BAR" then s.Size = UDim2.fromOffset(sz, math.max(6, math.floor(sz * 0.26))); makeCorner(s, 6)
-	else makeCorner(s, math.max(4, math.floor(sz * 0.18))) end
-	s.Position, s.Parent = UDim2.fromOffset(funRng:NextNumber(0, math.max(1, vs.X - sz)), funRng:NextNumber(0, math.max(1, vs.Y - sz))), funHolder
-	local cmode = (funRng:NextNumber() < 0.5) and "SOLID" or ((funRng:NextNumber() < 0.5) and "RAINBOW" or "DUAL")
-	local meta = { mode = cmode, solidColor = SOLID_FUN_COLORS[funRng:NextInteger(1, #SOLID_FUN_COLORS)], speed = funRng:NextNumber(0.6, 1.4), phase = funRng:NextNumber(0, 1), pair = DUAL_COLOR_PAIRS[funRng:NextInteger(1, #DUAL_COLOR_PAIRS)], bornAt = os.clock() }
-	activeFunShards[s] = meta
-	applyShardColor(s, meta)
-	tweenGuiTrans(s, FADE_IN_TIME, stp == "RING" and 1 or 0, stp == "RING" and 0 or nil)
-	local life = math.max(FADE_IN_TIME + FADE_OUT_TIME + 0.5, funRng:NextNumber(MIN_FUN_LIFE, MAX_FUN_LIFE))
-	TweenService:Create(s, TweenInfo.new(life, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), { Position = UDim2.fromOffset(funRng:NextNumber(0, math.max(1, vs.X - sz)), funRng:NextNumber(0, math.max(1, vs.Y - sz))), Rotation = s.Rotation + funRng:NextNumber(-240, 240) }):Play()
-	task.delay(math.max(FADE_IN_TIME, life - FADE_OUT_TIME), function() if s and s.Parent then tweenGuiTrans(s, FADE_OUT_TIME, 1, 1) end end)
-	task.delay(life, function() activeFunShards[s] = nil; if s and s.Parent then pcall(function() s:Destroy() end) end end)
-end
-
-local function setFunMode(en)
-	funOn = en; funLoopToken += 1; local tok = funLoopToken
-	setToggle(funButton, L.FUN, funOn)
-	if not funOn then clearFunShards(); return end
-	task.spawn(function()
-		while not isCleanedUp and not isShattering and funOn and tok == funLoopToken do
-			spawnFunShard()
-			local d, w = funRng:NextNumber(MIN_FUN_SPAWN_DELAY, MAX_FUN_SPAWN_DELAY), 0
-			while w < d do if isCleanedUp or isShattering or not funOn or tok ~= funLoopToken then break end; w += task.wait(math.min(0.1, d - w)) end
-		end
-	end)
-end
-trackConn(funButton.MouseButton1Click:Connect(function() setFunMode(not funOn) end))
 
 local function shouldNoclip() return noclipOn or flingOn or permTpOn end
 local function setNoclip(en)
@@ -759,11 +744,13 @@ local function updateNoclipButtonUI()
 	if flingOn then
 		noclipButton.Text = L.NOCLIP_LOCK
 		noclipButton.BackgroundColor3 = Color3.fromRGB(35, 110, 75)
+		setPinnedActiveVisual("NOCLIP", true)
 	else
 		setToggle(noclipButton, L.NOCLIP, noclipOn)
+		setPinnedActiveVisual("NOCLIP", noclipOn)
 	end
 end
-trackConn(noclipButton.MouseButton1Click:Connect(function()
+toggleNoclip = function()
 	if flingOn then
 		noclipButton.Text = L.NOCLIP_NO_OFF
 		task.delay(0.9, function() if not isCleanedUp and noclipButton.Parent then updateNoclipButtonUI() end end)
@@ -772,7 +759,8 @@ trackConn(noclipButton.MouseButton1Click:Connect(function()
 	noclipOn = not noclipOn
 	updateNoclipButtonUI()
 	setNoclip(shouldNoclip())
-end))
+end
+trackConn(noclipButton.MouseButton1Click:Connect(toggleNoclip))
 
 local function restoreFloatWorld()
 	for p, sc in pairs(floatClipWorldStates) do
@@ -799,7 +787,7 @@ local function syncFloatWorld(act)
 	local keep = {}
 	if ok and touching then
 		for _, o in ipairs(touching) do
-			if o:IsA("BasePart") and o ~= floatPlatform and (not player.Character or not o:IsDescendantOf(player.Character)) and (not trajectoryFolder or not o:IsDescendantOf(trajectoryFolder)) then
+			if o:IsA("BasePart") and o ~= floatPlatform and (not player.Character or not o:IsDescendantOf(player.Character)) then
 				if floatClipWorldStates[o] == nil then
 					floatClipWorldStates[o] = o.CanCollide
 				end
@@ -820,11 +808,13 @@ local function setFloatClip(en)
 	if en and not floatOn then
 		floatClipOn = false; restoreFloatWorld()
 		floatClipBtn.Text, floatClipBtn.BackgroundColor3 = L.FLOAT_NEED, Color3.fromRGB(55, 65, 90)
+		setPinnedActiveVisual("FLOAT_CLIP", false)
 		task.delay(1.1, function() if not isCleanedUp and floatClipBtn.Parent and not floatClipOn then setToggle(floatClipBtn, L.FLOAT_CLIP, false) end end)
 		return
 	end
 	floatClipOn = (en and floatOn) and true or false
 	setToggle(floatClipBtn, L.FLOAT_CLIP, floatClipOn); syncFloatWorld(floatClipOn)
+	setPinnedActiveVisual("FLOAT_CLIP", floatClipOn)
 end
 
 local function stopFloat()
@@ -832,7 +822,11 @@ local function stopFloat()
 	setFloatClip(false); updateFloatSlidersVis(false)
 	if floatPlatform then floatPlatform:Destroy(); floatPlatform = nil end
 	setToggle(floatButton, L.FLOAT, false)
+	upButton.Text, downButton.Text = L.UP, L.DOWN
 	upButton.BackgroundColor3, downButton.BackgroundColor3 = Color3.fromRGB(55, 65, 90), Color3.fromRGB(55, 65, 90)
+	setPinnedActiveVisual("FLOAT", false)
+	setPinnedActiveVisual("UP", false, Color3.fromRGB(35, 120, 85))
+	setPinnedActiveVisual("DOWN", false, Color3.fromRGB(90, 55, 75))
 	setNoclip(shouldNoclip())
 end
 
@@ -845,39 +839,115 @@ local function startFloat()
 	floatHeight = r.Position.Y - (3 + floatThickness * 0.5)
 	floatPlatform.Position = Vector3.new(r.Position.X, floatHeight, r.Position.Z)
 	floatOn = true; setToggle(floatButton, L.FLOAT, true); updateFloatSlidersVis(true)
+	setPinnedActiveVisual("FLOAT", true)
 end
 
-trackConn(floatButton.MouseButton1Click:Connect(function() if floatOn then stopFloat() else startFloat() end end))
-trackConn(floatClipBtn.MouseButton1Click:Connect(function() if not floatOn then setFloatClip(true) else setFloatClip(not floatClipOn) end end))
+toggleFloat = function() if floatOn then stopFloat() else startFloat() end end
+toggleFloatClip = function() if not floatOn then setFloatClip(true) else setFloatClip(not floatClipOn) end end
+
+trackConn(floatButton.MouseButton1Click:Connect(toggleFloat))
+trackConn(floatClipBtn.MouseButton1Click:Connect(toggleFloatClip))
+
+setFloatUpState = function(st)
+	local act = (floatOn and st) and true or false
+	floatUp = act
+	upButton.Text = act and (L.UP .. L.ACTIVE_TAG) or L.UP
+	upButton.BackgroundColor3 = act and Color3.fromRGB(45, 175, 105) or Color3.fromRGB(55, 65, 90)
+	setPinnedActiveVisual("UP", act, Color3.fromRGB(35, 120, 85))
+end
+
+setFloatDownState = function(st)
+	local act = (floatOn and st) and true or false
+	floatDown = act
+	downButton.Text = act and (L.DOWN .. L.ACTIVE_TAG) or L.DOWN
+	downButton.BackgroundColor3 = act and Color3.fromRGB(45, 175, 105) or Color3.fromRGB(55, 65, 90)
+	setPinnedActiveVisual("DOWN", act, Color3.fromRGB(90, 55, 75))
+end
 
 for dir, btn in pairs({ UP = upButton, DOWN = downButton }) do
 	local function setD(st)
-		if not floatOn then return end
-		if dir == "UP" then floatUp = st else floatDown = st end
-		btn.BackgroundColor3 = st and Color3.fromRGB(35, 150, 100) or Color3.fromRGB(55, 65, 90)
+		if dir == "UP" then setFloatUpState(st) else setFloatDownState(st) end
 	end
 	trackConn(btn.InputBegan:Connect(function(inp) if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then setD(true) end end))
 	trackConn(btn.InputEnded:Connect(function(inp) if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then setD(false) end end))
 end
 
-local selectedLabel = makeLbl(playerPage, L.TARGET .. L.NO_TARGET, UDim2.new(1, -24, 0, 20), UDim2.fromOffset(12, 4), 6, 13, Color3.fromRGB(200, 220, 240))
-local playerListButton = makeBtn(playerPage, L.PLAYER_LIST, UDim2.fromOffset(112, 28), UDim2.fromOffset(12, 26), nil, 6, 11)
-local permTpButton = makeBtn(playerPage, L.SPY, UDim2.fromOffset(72, 28), UDim2.fromOffset(128, 26), nil, 6, 11)
-local teleportButton = makeBtn(playerPage, L.TP, UDim2.fromOffset(72, 28), UDim2.fromOffset(204, 26), Color3.fromRGB(50, 95, 145), 6, 11)
-local function setPermTpVis(st, txt) permTpButton.Text, permTpButton.BackgroundColor3 = txt or L.SPY, st and Color3.fromRGB(45, 130, 90) or Color3.fromRGB(55, 65, 90) end
+local selectedLabel = makeLbl(playerPage, L.TARGET .. L.NO_TARGET, UDim2.new(1, -20, 0, 18), UDim2.fromOffset(10, 4), 14, 11, Color3.fromRGB(200, 220, 240))
+local playerListButton = makeBtn(playerPage, L.PLAYER_LIST, UDim2.fromOffset(135, 28), UDim2.fromOffset(10, 24), nil, 14, 11, true)
+local permTpButton = makeBtn(playerPage, L.SPY, UDim2.fromOffset(88, 28), UDim2.fromOffset(151, 24), nil, 14, 10, true)
+local function setPermTpVis(st, txt)
+	permTpButton.Text = txt or (st and (L.SPY .. L.ACTIVE_TAG) or L.SPY)
+	permTpButton.BackgroundColor3 = st and Color3.fromRGB(45, 175, 105) or Color3.fromRGB(55, 65, 90)
+	setPinnedActiveVisual("SPY", st)
+end
 
-local savePosBtn = makeBtn(playerPage, L.SAVE_POS, UDim2.fromOffset(130, 28), UDim2.fromOffset(12, 58), nil, 6, 11)
-local goPosBtn = makeBtn(playerPage, L.GO_POS, UDim2.fromOffset(130, 28), UDim2.fromOffset(146, 58), nil, 6, 11)
-local flingSelectBtn = makeBtn(playerPage, L.FLING_TARGETS .. " (0)", UDim2.fromOffset(264, 28), UDim2.fromOffset(12, 90), nil, 6, 11)
-local flingForceLabel = makeLbl(playerPage, L.FLING_FORCE .. DEFAULT_FLING_FORCE, UDim2.fromOffset(264, 18), UDim2.fromOffset(12, 122), 6, 13)
+local flingSelectBtn = makeBtn(playerPage, L.FLING_TARGETS .. " (0)", UDim2.fromOffset(229, 28), UDim2.fromOffset(10, 56), nil, 14, 11, true)
+local openExtraFromPlayer = makeBtn(playerPage, L.EXTRA_BTN, UDim2.fromOffset(229, 26), UDim2.fromOffset(10, 88), Color3.fromRGB(45, 110, 145), 14, 11, true)
+trackConn(openExtraFromPlayer.MouseButton1Click:Connect(function() extraFrame.Visible = not extraFrame.Visible end))
 
-createSlider(playerPage, 12, 264, 144, 500, MAX_FLING_FORCE, DEFAULT_FLING_FORCE, 1, function(v)
+local flingForceLabel = makeLbl(playerPage, L.FLING_FORCE .. DEFAULT_FLING_FORCE, UDim2.fromOffset(229, 16), UDim2.fromOffset(10, 118), 14, 10)
+createSlider(playerPage, 10, 229, 136, 500, MAX_FLING_FORCE, DEFAULT_FLING_FORCE, 1, function(v)
 	flingForce = v; flingForceLabel.Text = L.FLING_FORCE .. v
 	if flingAngularVelocity and flingAngularVelocity.Parent then flingAngularVelocity.AngularVelocity = Vector3.new(0, math.clamp(flingForce * 0.04, 25, 320), 0) end
 end)
 
-local flingToggleBtn = makeBtn(playerPage, L.FLING .. ": " .. L.OFF, UDim2.fromOffset(264, 30), UDim2.fromOffset(12, 166), nil, 6, 11)
-local flingStatusLabel = makeLbl(playerPage, L.FLING_STATUS .. L.FLING_NONE, UDim2.fromOffset(264, 20), UDim2.fromOffset(12, 200), 6, 12, Color3.fromRGB(185, 205, 225))
+local flingToggleBtn = makeBtn(playerPage, L.FLING .. ": " .. L.OFF, UDim2.fromOffset(229, 26), UDim2.fromOffset(10, 150), nil, 14, 10, true)
+local flingStatusLabel = makeLbl(playerPage, L.FLING_STATUS .. L.FLING_NONE, UDim2.fromOffset(229, 16), UDim2.fromOffset(10, 180), 14, 10, Color3.fromRGB(185, 205, 225))
+playerPage.CanvasSize = UDim2.new(0, 0, 0, 202)
+
+refreshAllActiveIndicators = function()
+	updateNoclipButtonUI()
+	setPinnedActiveVisual("FLOAT", floatOn)
+	setPinnedActiveVisual("FLOAT_CLIP", floatClipOn)
+	setPinnedActiveVisual("UP", floatUp, Color3.fromRGB(35, 120, 85))
+	setPinnedActiveVisual("DOWN", floatDown, Color3.fromRGB(90, 55, 75))
+	setPinnedActiveVisual("SPY", permTpOn)
+	setPinnedActiveVisual("TP", teleporting, Color3.fromRGB(50, 95, 145))
+	setPinnedActiveVisual("FLING", flingOn)
+end
+
+attachPlusBadge(noclipButton, "NOCLIP", L.NOCLIP, {
+	w = 114, h = 34, pos = UDim2.fromScale(0.5, 0.36),
+	onClick = function() toggleNoclip() end,
+})
+attachPlusBadge(floatButton, "FLOAT", L.FLOAT, {
+	w = 112, h = 34, pos = UDim2.fromScale(0.5, 0.42),
+	onClick = function() toggleFloat() end,
+})
+attachPlusBadge(floatClipBtn, "FLOAT_CLIP", L.FLOAT_CLIP, {
+	w = 112, h = 34, pos = UDim2.fromScale(0.5, 0.48),
+	onClick = function() toggleFloatClip() end,
+})
+attachPlusBadge(upButton, "UP", L.UP, {
+	w = 104, h = 34, pos = UDim2.fromScale(0.5, 0.54), bg = Color3.fromRGB(35, 120, 85),
+	onPress = function() setFloatUpState(true) end,
+	onRelease = function() setFloatUpState(false) end,
+})
+attachPlusBadge(downButton, "DOWN", L.DOWN, {
+	w = 104, h = 34, pos = UDim2.fromScale(0.5, 0.60), bg = Color3.fromRGB(90, 55, 75),
+	onPress = function() setFloatDownState(true) end,
+	onRelease = function() setFloatDownState(false) end,
+})
+attachPlusBadge(permTpButton, "SPY", L.SPY, {
+	w = 104, h = 34, pos = UDim2.fromScale(0.5, 0.38),
+	onClick = function() toggleSpy() end,
+})
+attachPlusBadge(teleportButton, "TP", L.TP, {
+	w = 104, h = 34, pos = UDim2.fromScale(0.5, 0.44), bg = Color3.fromRGB(50, 95, 145),
+	onClick = function() triggerTeleport() end,
+})
+attachPlusBadge(savePosBtn, "SAVE_POS", L.SAVE_POS, {
+	w = 104, h = 34, pos = UDim2.fromScale(0.5, 0.50),
+	onClick = function() triggerSavePos() end,
+})
+attachPlusBadge(goPosBtn, "GO_POS", L.GO_POS, {
+	w = 104, h = 34, pos = UDim2.fromScale(0.5, 0.56),
+	onClick = function() triggerGoPos() end,
+})
+attachPlusBadge(flingToggleBtn, "FLING", L.FLING, {
+	w = 112, h = 34, pos = UDim2.fromScale(0.5, 0.62),
+	onClick = function() toggleFling() end,
+})
 
 local function getFlingTargets()
 	local t = {}
@@ -906,18 +976,18 @@ end
 local function makeListBox(parent, pos, sizeY)
 	local sc = Instance.new("ScrollingFrame")
 	sc.Size, sc.Position, sc.BackgroundColor3 = UDim2.new(1, -20, 1, sizeY), pos, Color3.fromRGB(35, 35, 48)
-	sc.BorderSizePixel, sc.ScrollBarThickness, sc.ZIndex, sc.Parent = 0, 5, 15, parent
+	sc.BorderSizePixel, sc.ScrollBarThickness, sc.ZIndex, sc.Parent = 0, 5, 16, parent
 	makeCorner(sc, 8)
 	local lay = Instance.new("UIListLayout"); lay.Padding, lay.Parent = UDim.new(0, 5), sc
 	return sc, lay
 end
 
-local playerPanel, panelClose = makeSubPanel("PlayerList", UDim2.fromOffset(260, 280), UDim2.new(0.5, -130, 0.5, -140), 14, L.PLAYER_LIST)
+local playerPanel, panelClose = makeSubPanel("PlayerList", UDim2.fromOffset(260, 280), UDim2.new(0.5, -130, 0.5, -140), 15, L.PLAYER_LIST)
 local playerScroll, playerLayout = makeListBox(playerPanel, UDim2.fromOffset(10, 42), -50)
 
-local flingPanel, flingPanelClose = makeSubPanel("FlingSelectList", UDim2.fromOffset(270, 295), UDim2.new(0.5, -135, 0.5, -147), 14, L.FLING_TARGETS)
-local selectAllFlingBtn = makeBtn(flingPanel, L.SELECT_ALL, UDim2.new(0.5, -13, 0, 26), UDim2.fromOffset(10, 38), Color3.fromRGB(45, 130, 90), 15, 12, true)
-local clearAllFlingBtn = makeBtn(flingPanel, L.CLEAR_ALL, UDim2.new(0.5, -13, 0, 26), UDim2.new(0.5, 3, 0, 38), Color3.fromRGB(130, 60, 60), 15, 12, true)
+local flingPanel, flingPanelClose = makeSubPanel("FlingSelectList", UDim2.fromOffset(270, 295), UDim2.new(0.5, -135, 0.5, -147), 15, L.FLING_TARGETS)
+local selectAllFlingBtn = makeBtn(flingPanel, L.SELECT_ALL, UDim2.new(0.5, -13, 0, 26), UDim2.fromOffset(10, 38), Color3.fromRGB(45, 130, 90), 16, 12, true)
+local clearAllFlingBtn = makeBtn(flingPanel, L.CLEAR_ALL, UDim2.new(0.5, -13, 0, 26), UDim2.new(0.5, 3, 0, 38), Color3.fromRGB(130, 60, 60), 16, 12, true)
 local flingScroll, flingLayout = makeListBox(flingPanel, UDim2.fromOffset(10, 70), -76)
 
 local function refreshPlayerList()
@@ -925,7 +995,7 @@ local function refreshPlayerList()
 	for _, i in ipairs(playerScroll:GetChildren()) do if i:IsA("TextButton") then i:Destroy() end end
 	for _, t in ipairs(Players:GetPlayers()) do
 		if t ~= player then
-			local row = makeBtn(playerScroll, t.DisplayName .. " (@" .. t.Name .. ")", UDim2.new(1, -10, 0, 34), UDim2.fromOffset(0, 0), t == selectedPlayer and Color3.fromRGB(45, 130, 90) or Color3.fromRGB(55, 65, 90), 16, 13)
+			local row = makeBtn(playerScroll, t.DisplayName .. " (@" .. t.Name .. ")", UDim2.new(1, -10, 0, 34), UDim2.fromOffset(0, 0), t == selectedPlayer and Color3.fromRGB(45, 130, 90) or Color3.fromRGB(55, 65, 90), 17, 13)
 			trackConn(row.MouseButton1Click:Connect(function() selectedPlayer = (t.Parent == Players) and t or nil; updateTargetLabel(); refreshPlayerList() end))
 		end
 	end
@@ -938,7 +1008,7 @@ local function refreshFlingList()
 	for _, t in ipairs(Players:GetPlayers()) do
 		if t ~= player then
 			local pk = selectedFlingPlayers[t] == true
-			local row = makeBtn(flingScroll, (pk and "[X] " or "[ ] ") .. t.DisplayName .. " (@" .. t.Name .. ")", UDim2.new(1, -10, 0, 34), UDim2.fromOffset(0, 0), pk and Color3.fromRGB(45, 130, 90) or Color3.fromRGB(55, 65, 90), 16, 13)
+			local row = makeBtn(flingScroll, (pk and "[X] " or "[ ] ") .. t.DisplayName .. " (@" .. t.Name .. ")", UDim2.new(1, -10, 0, 34), UDim2.fromOffset(0, 0), pk and Color3.fromRGB(45, 130, 90) or Color3.fromRGB(55, 65, 90), 17, 13)
 			trackConn(row.MouseButton1Click:Connect(function() selectedFlingPlayers[t] = (t.Parent == Players) and (not selectedFlingPlayers[t]) or nil; updateFlingSummary(); refreshFlingList() end))
 		end
 	end
@@ -969,6 +1039,7 @@ local function returnFromTp()
 		zeroCharacterMomentum()
 	end
 	teleportReturnCFrame, teleporting, teleportButton.Text = nil, false, L.TP
+	setPinnedActiveVisual("TP", false, Color3.fromRGB(50, 95, 145))
 end
 
 local function getBehindTargetCFrame(tr)
@@ -985,8 +1056,8 @@ local function getBehindTargetCFrame(tr)
 	return CFrame.lookAt(behindPos, lookTarget)
 end
 
-trackConn(permTpButton.MouseButton1Click:Connect(function() setPermanentTp(not permTpOn) end))
-trackConn(teleportButton.MouseButton1Click:Connect(function()
+toggleSpy = function() setPermanentTp(not permTpOn) end
+triggerTeleport = function()
 	if teleporting then returnFromTp(); return end
 	if not selectedPlayer or selectedPlayer.Parent ~= Players then
 		teleportButton.Text = L.PICK
@@ -997,10 +1068,14 @@ trackConn(teleportButton.MouseButton1Click:Connect(function()
 	local tr = selectedPlayer.Character and selectedPlayer.Character:FindFirstChild("HumanoidRootPart")
 	if not r or not tr then return end
 	teleporting = true; teleportToken += 1; local tok = teleportToken
-	teleportReturnCFrame, teleportButton.Text = ch:GetPivot(), L.CANCEL
+	teleportReturnCFrame, teleportButton.Text = ch:GetPivot(), L.CANCEL .. L.ACTIVE_TAG
+	setPinnedActiveVisual("TP", true, Color3.fromRGB(50, 95, 145))
 	ch:PivotTo(getBehindTargetCFrame(tr))
 	task.delay(3, function() if not isCleanedUp and tok == teleportToken then returnFromTp() end end)
-end))
+end
+
+trackConn(permTpButton.MouseButton1Click:Connect(toggleSpy))
+trackConn(teleportButton.MouseButton1Click:Connect(triggerTeleport))
 
 local activeFlingTarget = nil
 local function restoreFlingCam()
@@ -1029,6 +1104,7 @@ local function stopAllFling(shRet)
 	updateNoclipButtonUI()
 	restoreFlingCam()
 	setToggle(flingToggleBtn, L.FLING, false)
+	setPinnedActiveVisual("FLING", false)
 	if shRet then
 		returnFromFling()
 	else
@@ -1040,15 +1116,16 @@ local function stopAllFling(shRet)
 	updateFlingSummary()
 end
 
-trackConn(savePosBtn.MouseButton1Click:Connect(function()
+triggerSavePos = function()
 	if player.Character then savedCheckpoint = player.Character:GetPivot(); savePosBtn.Text = L.SAVED
 		task.delay(1, function() if not isCleanedUp and savePosBtn.Parent then savePosBtn.Text = L.SAVE_POS end end)
 	end
-end))
-trackConn(goPosBtn.MouseButton1Click:Connect(function()
+end
+
+triggerGoPos = function()
 	if not player.Character or not savedCheckpoint then return end
 	if flingOn then stopAllFling(false) end
-	if teleporting then teleportToken += 1; teleportReturnCFrame, teleporting, teleportButton.Text = nil, false, L.TP end
+	if teleporting then teleportToken += 1; teleportReturnCFrame, teleporting, teleportButton.Text = nil, false, L.TP; setPinnedActiveVisual("TP", false, Color3.fromRGB(50, 95, 145)) end
 	stopFlingSpin()
 	zeroCharacterMomentum()
 	player.Character:PivotTo(savedCheckpoint)
@@ -1059,7 +1136,10 @@ trackConn(goPosBtn.MouseButton1Click:Connect(function()
 			player.Character:PivotTo(savedCheckpoint)
 		end
 	end)
-end))
+end
+
+trackConn(savePosBtn.MouseButton1Click:Connect(triggerSavePos))
+trackConn(goPosBtn.MouseButton1Click:Connect(triggerGoPos))
 
 local function getTargetRoot(tp)
 	if not tp or tp.Parent ~= Players then return nil end
@@ -1084,7 +1164,7 @@ local function isTargetFlungAway(tp, tr)
 	return false
 end
 
-trackConn(flingToggleBtn.MouseButton1Click:Connect(function()
+toggleFling = function()
 	if flingOn then stopAllFling(true); return end
 	if #getFlingTargets() == 0 then
 		flingToggleBtn.Text = L.NO_TARGET
@@ -1100,6 +1180,7 @@ trackConn(flingToggleBtn.MouseButton1Click:Connect(function()
 	updateNoclipButtonUI()
 	setNoclip(true)
 	setToggle(flingToggleBtn, L.FLING, true)
+	setPinnedActiveVisual("FLING", true)
 	table.clear(flingSkipUntil)
 	table.clear(flingPrevSpeeds)
 	flingTargetIdx = 0
@@ -1150,13 +1231,14 @@ trackConn(flingToggleBtn.MouseButton1Click:Connect(function()
 		end
 		if not isCleanedUp and tok == flingToken and flingOn then stopAllFling(true) end
 	end)
-end))
+end
+
+trackConn(flingToggleBtn.MouseButton1Click:Connect(toggleFling))
 
 local function cleanupHub(destGui)
 	if isCleanedUp then return end
 	isCleanedUp = true
-	funOn = false; funLoopToken += 1; clearFunShards()
-	launchModeOn = false; setAimEndCamMode(false); clearTrajectory()
+	clearPinnedButtons()
 	permTpOn = false; returnFromTp()
 	flingToken += 1; flingOn = false; activeFlingTarget, flingReturnCFrame = nil, nil; stopFlingSpin(); restoreFlingCam()
 	floatOn, floatUp, floatDown, floatHeight = false, false, false, nil; floatClipOn = false; restoreFloatWorld()
@@ -1167,10 +1249,10 @@ local function cleanupHub(destGui)
 	if destGui and gui and gui.Parent then pcall(function() gui:Destroy() end) end
 end
 
-local confirmFrame, noButton = makeSubPanel("ConfirmClose", UDim2.fromOffset(260, 125), UDim2.fromScale(0.5, 0.5), 20, L.CLOSE_TITLE)
+local confirmFrame, noButton = makeSubPanel("ConfirmClose", UDim2.fromOffset(260, 125), UDim2.fromScale(0.5, 0.5), 22, L.CLOSE_TITLE)
 confirmFrame.AnchorPoint = Vector2.new(0.5, 0.5); noButton:Destroy()
-local yesButton = makeBtn(confirmFrame, L.YES, UDim2.fromOffset(96, 30), UDim2.fromOffset(20, 82), Color3.fromRGB(170, 55, 55), 21, 14, true)
-local cancelCloseBtn = makeBtn(confirmFrame, L.NO, UDim2.fromOffset(96, 30), UDim2.fromOffset(144, 82), Color3.fromRGB(55, 120, 85), 21, 14, true)
+local yesButton = makeBtn(confirmFrame, L.YES, UDim2.fromOffset(96, 30), UDim2.fromOffset(20, 82), Color3.fromRGB(170, 55, 55), 23, 14, true)
+local cancelCloseBtn = makeBtn(confirmFrame, L.NO, UDim2.fromOffset(96, 30), UDim2.fromOffset(144, 82), Color3.fromRGB(55, 120, 85), 23, 14, true)
 
 local finishedDestroy = false
 local function spawnGridShards(src, rng, pal, bud, fadeDel)
@@ -1197,14 +1279,12 @@ end
 
 local function shatterMenu(onDone)
 	if isShattering then return end; isShattering = true
-	funOn = false; funLoopToken += 1; clearFunShards()
-	launchModeOn = false; setAimEndCamMode(false); clearTrajectory()
-	launchHud.Visible, anglePanel.Visible = false, false
+	clearPinnedButtons()
 	local rng = Random.new()
 	local pal = { Color3.fromRGB(255,0,0), Color3.fromRGB(255,127,0), Color3.fromRGB(255,255,0), Color3.fromRGB(0,255,0), Color3.fromRGB(0,170,255), Color3.fromRGB(75,0,255), Color3.fromRGB(238,0,255) }
 	local fdel, rem = math.max(0.1, SHARD_LIFETIME - FADE_OUT_TIME), MAX_SHARDS
 	for _, gObj in ipairs({ confirmFrame, frame, orb }) do if gObj.Visible and rem > 0 then rem -= spawnGridShards(gObj, rng, pal, rem, fdel) end end
-	for _, gObj in ipairs({ frame, confirmFrame, playerPanel, flingPanel, orb }) do gObj.Visible = false end
+	for _, gObj in ipairs({ frame, extraFrame, confirmFrame, playerPanel, flingPanel, orb }) do gObj.Visible = false end
 	task.delay(SHARD_LIFETIME, function() if onDone then onDone() end end)
 end
 
@@ -1213,12 +1293,7 @@ trackConn(RunService.Heartbeat:Connect(function(dt)
 	applyMoveStats()
 	rainbowAngle = (rainbowAngle + dt * 135) % 360
 	for _, g in ipairs(rainbowGradients) do if g and g.Parent then g.Rotation = rainbowAngle end end
-	if funOn and not isShattering then
-		for s, m in pairs(activeFunShards) do if s and s.Parent and m then if m.mode ~= "SOLID" then applyShardColor(s, m) end else activeFunShards[s] = nil end end
-	end
 	local ch, r = player.Character, getRoot()
-	if launchModeOn and not isShattering then updateTrajectory(); if aimEndCamEnabled then applyLockedAimEndCam() elseif trajectoryFolder then clearTrajectory() end
-	elseif trajectoryFolder then clearTrajectory() end
 
 	local underFloatThreshold = floatOn and floatHeight and (floatHeight + floatThickness * 0.5 - 0.1) or nil
 	local targetRootForSpy = permTpOn and getTargetRoot(selectedPlayer) or nil
@@ -1229,10 +1304,10 @@ trackConn(RunService.Heartbeat:Connect(function(dt)
 	if ch and r and (selfBelowFloat or targetBelowFloat) then
 		rescued = true
 		if permTpOn then permTpOn = false; setPermTpVis(false) end
-		if teleporting then teleportToken += 1; teleportReturnCFrame, teleporting, teleportButton.Text = nil, false, L.TP end
+		if teleporting then teleportToken += 1; teleportReturnCFrame, teleporting, teleportButton.Text = nil, false, L.TP; setPinnedActiveVisual("TP", false, Color3.fromRGB(50, 95, 145)) end
 		if flingOn then stopAllFling(false) end
-		floatUp, floatDown = false, false
-		upButton.BackgroundColor3, downButton.BackgroundColor3 = Color3.fromRGB(55, 65, 90), Color3.fromRGB(55, 65, 90)
+		setFloatUpState(false)
+		setFloatDownState(false)
 		if not floatPlatform or not floatPlatform.Parent then
 			floatPlatform = Instance.new("Part"); floatPlatform.Name, floatPlatform.Anchored, floatPlatform.CanCollide = "TRE_FLOAT_PLATFORM", true, true
 			floatPlatform.Transparency, floatPlatform.Material, floatPlatform.Color, floatPlatform.Parent = 0.25, Enum.Material.SmoothPlastic, Color3.fromRGB(35, 170, 130), workspace
@@ -1304,17 +1379,32 @@ trackConn(UIS.InputChanged:Connect(function(inp)
 end))
 trackConn(UIS.InputEnded:Connect(function(inp) if dragging and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1) then dragging = false end end))
 
-local orbDragging, orbDragStart, orbStartPos, orbMoved, isMainMenuOpen, menuAnimToken = false, nil, nil, false, false, 0
+local extraDragging, extraDragStart, extraStartPos
+trackConn(extraHeader.InputBegan:Connect(function(inp)
+	if not isCleanedUp and not isShattering and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1) then
+		if inp.Position.X > closeExtraBtn.AbsolutePosition.X - 5 then return end
+		extraDragging, extraDragStart, extraStartPos = true, inp.Position, extraFrame.Position
+	end
+end))
+trackConn(UIS.InputChanged:Connect(function(inp)
+	if not isCleanedUp and not isShattering and extraDragging and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseMovement) then
+		local d = inp.Position - extraDragStart; extraFrame.Position = UDim2.new(extraStartPos.X.Scale, extraStartPos.X.Offset + d.X, extraStartPos.Y.Scale, extraStartPos.Y.Offset + d.Y)
+	end
+end))
+trackConn(UIS.InputEnded:Connect(function(inp) if extraDragging and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1) then extraDragging = false end end))
+
+local orbDragging, orbDragStart, orbStartPos, orbMoved, isMainMenuOpen = false, nil, nil, false, false
 local function setMenuOpen(st)
 	if isCleanedUp or isShattering then return end
-	menuAnimToken += 1; local tok = menuAnimToken; isMainMenuOpen = st
-	if st then
-		frame.Visible, mainMenuScale.Scale = true, 0
-		TweenService:Create(mainMenuScale, TweenInfo.new(MENU_OPEN_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1 }):Play()
-	elseif frame.Visible then
-		TweenService:Create(mainMenuScale, TweenInfo.new(MENU_CLOSE_TIME, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0 }):Play()
-		task.delay(MENU_CLOSE_TIME, function() if not isCleanedUp and not isShattering and menuAnimToken == tok and not isMainMenuOpen and frame.Parent then frame.Visible = false end end)
-	else mainMenuScale.Scale = 0 end
+	isMainMenuOpen = st and true or false
+	frame.Visible = isMainMenuOpen
+	if not isMainMenuOpen then
+		extraFrame.Visible = false
+	end
+end
+local function toggleMainMenu()
+	if isCleanedUp or isShattering then return end
+	setMenuOpen(not isMainMenuOpen)
 end
 
 trackConn(orb.InputBegan:Connect(function(inp)
@@ -1324,21 +1414,29 @@ trackConn(orb.InputBegan:Connect(function(inp)
 end))
 trackConn(UIS.InputChanged:Connect(function(inp)
 	if not isCleanedUp and not isShattering and orbDragging and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseMovement) then
-		local d = inp.Position - orbDragStart; if d.Magnitude >= 10 then orbMoved = true end
-		if orbMoved then orb.Position = UDim2.new(orbStartPos.X.Scale, orbStartPos.X.Offset + d.X, orbStartPos.Y.Scale, orbStartPos.Y.Offset + d.Y) end
+		local d = inp.Position - orbDragStart
+		if d.Magnitude >= 14 then orbMoved = true end
+		if orbMoved then
+			orb.Position = UDim2.new(orbStartPos.X.Scale, orbStartPos.X.Offset + d.X, orbStartPos.Y.Scale, orbStartPos.Y.Offset + d.Y)
+		end
 	end
 end))
 trackConn(UIS.InputEnded:Connect(function(inp)
 	if orbDragging and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1) then
-		orbDragging = false; task.delay(0.05, function() orbMoved = false end)
+		orbDragging = false
+		task.delay(0.08, function() orbMoved = false end)
 	end
 end))
-trackConn(orb.MouseButton1Click:Connect(function() if not isCleanedUp and not isShattering and not orbMoved then setMenuOpen(not isMainMenuOpen) end end))
+trackConn(orb.MouseButton1Click:Connect(function()
+	if not orbMoved then
+		toggleMainMenu()
+	end
+end))
 
 trackConn(player.CharacterAdded:Connect(function()
 	if isCleanedUp then return end
 	restoreFloatWorld(); collisionStates, permTpOn = {}, false
-	setAimEndCamMode(false); clearTrajectory(); stopAllFling(false); returnFromTp(); restoreFlingCam(); stopFloat()
+	stopAllFling(false); returnFromTp(); restoreFlingCam(); stopFloat()
 	task.wait(1)
 	if not isCleanedUp then
 		updateNoclipButtonUI()
