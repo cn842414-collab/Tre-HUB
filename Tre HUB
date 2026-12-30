@@ -420,6 +420,8 @@ local function createPinnedAction(id, labelText, opts)
 	dotStroke.Color = Color3.fromRGB(20, 20, 30)
 	dotStroke.Parent = modeDot
 
+	local activeInput, moved, dragStart, startPos, holdTriggered = nil, false, nil, nil, false
+
 	local function refreshModeDot()
 		if canDragFloating then
 			modeDot.BackgroundColor3 = Color3.fromRGB(225, 55, 55)
@@ -429,18 +431,22 @@ local function createPinnedAction(id, labelText, opts)
 	end
 	refreshModeDot()
 
-	local dragging, moved, dragStart, startPos, holdTriggered = false, false, nil, nil, false
-
 	trackConn(modeDot.MouseButton1Click:Connect(function()
 		if isCleanedUp or isShattering then return end
 		canDragFloating = not canDragFloating
+		if canDragFloating and holdTriggered and opts.onRelease then
+			holdTriggered = false
+			activeInput = nil
+			opts.onRelease()
+		end
 		refreshModeDot()
 	end))
 
 	trackConn(btn.InputBegan:Connect(function(inp)
 		if isCleanedUp or isShattering then return end
 		if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then
-			dragging, moved, holdTriggered, dragStart, startPos = true, false, false, inp.Position, btn.Position
+			if activeInput ~= nil then return end
+			activeInput, moved, holdTriggered, dragStart, startPos = inp, false, false, inp.Position, btn.Position
 			if opts.onPress and not canDragFloating then
 				holdTriggered = true
 				opts.onPress()
@@ -449,7 +455,7 @@ local function createPinnedAction(id, labelText, opts)
 	end))
 
 	trackConn(UIS.InputChanged:Connect(function(inp)
-		if isCleanedUp or isShattering or not dragging then return end
+		if isCleanedUp or isShattering or inp ~= activeInput then return end
 		if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseMovement then
 			local delta = inp.Position - dragStart
 			if delta.Magnitude >= 8 then
@@ -466,9 +472,9 @@ local function createPinnedAction(id, labelText, opts)
 	end))
 
 	trackConn(UIS.InputEnded:Connect(function(inp)
-		if not dragging then return end
+		if inp ~= activeInput then return end
 		if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then
-			dragging = false
+			activeInput = nil
 			if holdTriggered and opts.onRelease then
 				holdTriggered = false
 				opts.onRelease()
@@ -488,6 +494,8 @@ local function createPinnedAction(id, labelText, opts)
 		BaseLabel = labelText,
 		BaseBg = opts.bg or Color3.fromRGB(30, 36, 54),
 		Destroy = function()
+			activeInput = nil
+			holdTriggered = false
 			pinnedButtons[id] = nil
 			if btn and btn.Parent then
 				pcall(function() btn:Destroy() end)
@@ -865,11 +873,24 @@ setFloatDownState = function(st)
 end
 
 for dir, btn in pairs({ UP = upButton, DOWN = downButton }) do
+	local activeMenuInput = nil
 	local function setD(st)
 		if dir == "UP" then setFloatUpState(st) else setFloatDownState(st) end
 	end
-	trackConn(btn.InputBegan:Connect(function(inp) if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then setD(true) end end))
-	trackConn(btn.InputEnded:Connect(function(inp) if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then setD(false) end end))
+	trackConn(btn.InputBegan:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then
+			if activeMenuInput == nil then
+				activeMenuInput = inp
+				setD(true)
+			end
+		end
+	end))
+	trackConn(UIS.InputEnded:Connect(function(inp)
+		if inp == activeMenuInput and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1) then
+			activeMenuInput = nil
+			setD(false)
+		end
+	end))
 end
 
 local selectedLabel = makeLbl(playerPage, L.TARGET .. L.NO_TARGET, UDim2.new(1, -20, 0, 18), UDim2.fromOffset(10, 4), 14, 11, Color3.fromRGB(200, 220, 240))
