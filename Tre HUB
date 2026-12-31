@@ -95,35 +95,61 @@ local FADE_OUT_TIME = 0.6
 local MAX_SHARDS, SHARD_LIFETIME = 70, 4.5
 local FLING_SWITCH_INTERVAL = 5.0
 
-local flingForce, noclipOn, wallWalkOn, isCleanedUp, isShattering = DEFAULT_FLING_FORCE, false, false, false, false
-local collisionStates, floatClipWorldStates, connections, rainbowGradients = {}, {}, {}, {}
-local rainbowAngle = 0
+local CLIMB_SAFE_MIN = 1.3
+local CLIMB_SAFE_MAX = 1.6
+local CLIMB_SAFE_TARGET = 1.45
+local SIDEWAYS_SPEED_MULT = 0.8
+local STRAIGHT_COS_20 = math.cos(math.rad(20))
+local IDLE_FALL_SPEED = 0
 
-local customWalkSpeed = nil
-local customJumpVal = nil
+local state = {
+	flingForce = DEFAULT_FLING_FORCE,
+	noclipOn = false,
+	wallWalkOn = false,
+	isCleanedUp = false,
+	isShattering = false,
+	rainbowAngle = 0,
+	customWalkSpeed = nil,
+	customJumpVal = nil,
+	selectedPlayer = nil,
+	selectedFlingPlayers = {},
+	flingOn = false,
+	flingToken = 0,
+	flingReturnCFrame = nil,
+	flingAngle = 0,
+	flingSpinAttachment = nil,
+	flingAngularVelocity = nil,
+	flingCamActive = false,
+	flingSkipUntil = {},
+	flingPrevSpeeds = {},
+	flingTargetIdx = 0,
+	activeFlingTarget = nil,
+	permTpOn = false,
+	teleporting = false,
+	teleportReturnCFrame = nil,
+	teleportToken = 0,
+	savedCheckpoint = nil,
+	floatThickness = 2,
+	floatSideSize = 35,
+	floatOn = false,
+	floatUp = false,
+	floatDown = false,
+	floatClipOn = false,
+	floatPlatform = nil,
+	floatHeight = nil,
+	floatSpeed = DEFAULT_FLOAT_SPEED,
+	climbAttached = false,
+	climbWallNormal = Vector3.new(0, 0, -1),
+	climbReleaseUntil = 0,
+	climbIdleAnchorY = nil,
+	climbAnimTrack = nil,
+	climbAnimId = nil,
+	climbJumpConn = nil,
+	climbJumpReqConn = nil,
+	lastNoclipApplied = nil,
+}
 
-local selectedPlayer, selectedFlingPlayers, flingOn, flingToken, flingReturnCFrame = nil, {}, false, 0, nil
-local flingAngle, flingSpinAttachment, flingAngularVelocity, flingCamActive = 0, nil, nil, false
-local flingSkipUntil, flingPrevSpeeds, flingTargetIdx = {}, {}, 0
-
-local permTpOn, teleporting, teleportReturnCFrame, teleportToken, savedCheckpoint = false, false, nil, 0, nil
-
-local floatThickness, floatSideSize, floatOn, floatUp, floatDown, floatClipOn = 2, 35, false, false, false, false
-local floatPlatform, floatHeight, floatSpeed = nil, nil, DEFAULT_FLOAT_SPEED
-
--- Trạng thái LEO TƯỜNG + Animator + Nhảy thả rơi
-local climbAttached = false
-local climbWallNormal = Vector3.new(0, 0, -1)
-local climbReleaseUntil = 0
-local climbAnimTrack = nil
-local climbAnimId = nil
-local climbJumpConn = nil
-local climbJumpReqConn = nil
-
-local pinnedButtons = {}
-local setFloatUpState, setFloatDownState, refreshAllActiveIndicators
-local toggleNoclip, toggleWallWalk, toggleFloat, toggleFloatClip
-local toggleSpy, triggerTeleport, triggerSavePos, triggerGoPos, toggleFling
+local collisionStates, floatClipWorldStates, connections, rainbowGradients, pinnedButtons = {}, {}, {}, {}, {}
 
 local function trackConn(c)
 	if c then
@@ -167,13 +193,13 @@ local function applyMoveStats()
 	local h = getHumanoid()
 	if not h then return end
 	pcall(function()
-		if customWalkSpeed ~= nil and h.WalkSpeed < (customWalkSpeed - 1) then
-			h.WalkSpeed = customWalkSpeed
+		if state.customWalkSpeed ~= nil and h.WalkSpeed < (state.customWalkSpeed - 1) then
+			h.WalkSpeed = state.customWalkSpeed
 		end
-		if customJumpVal ~= nil then
+		if state.customJumpVal ~= nil then
 			local cur = getJump()
-			if type(cur) == "number" and cur < (customJumpVal - 0.5) then
-				setJump(customJumpVal)
+			if type(cur) == "number" and cur < (state.customJumpVal - 0.5) then
+				setJump(state.customJumpVal)
 			end
 		end
 	end)
@@ -193,9 +219,10 @@ local function zeroCharacterMomentum()
 			h.PlatformStand = false
 			h.Sit = false
 			h.AutoRotate = true
-			if h:GetState() == Enum.HumanoidStateType.Physics
-				or h:GetState() == Enum.HumanoidStateType.FallingDown
-				or h:GetState() == Enum.HumanoidStateType.Ragdoll then
+			local st = h:GetState()
+			if st == Enum.HumanoidStateType.Physics
+				or st == Enum.HumanoidStateType.FallingDown
+				or st == Enum.HumanoidStateType.Ragdoll then
 				h:ChangeState(Enum.HumanoidStateType.GettingUp)
 			end
 		end
@@ -317,9 +344,9 @@ local function bindDigitsOnlyBox(tb, onCommit)
 	end))
 end
 
-local function setToggle(btn, prefix, state)
-	btn.Text = prefix .. ": " .. (state and (L.ON .. L.ACTIVE_TAG) or L.OFF)
-	btn.BackgroundColor3 = state and Color3.fromRGB(45, 175, 105) or Color3.fromRGB(55, 65, 90)
+local function setToggle(btn, prefix, isOn)
+	btn.Text = prefix .. ": " .. (isOn and (L.ON .. L.ACTIVE_TAG) or L.OFF)
+	btn.BackgroundColor3 = isOn and Color3.fromRGB(45, 175, 105) or Color3.fromRGB(55, 65, 90)
 end
 
 local function setPinnedActiveVisual(id, isActive, baseBg)
@@ -345,7 +372,7 @@ local function bindHorizontalSlider(track, fill, knob, minV, maxV, initV, stepV,
 		applyVal(minV + a * (maxV - minV))
 	end
 	local function begin(inp)
-		if isCleanedUp then return end
+		if state.isCleanedUp then return end
 		if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then
 			dragging = true
 			if scrollLock then scrollLock.ScrollingEnabled = false end
@@ -355,7 +382,7 @@ local function bindHorizontalSlider(track, fill, knob, minV, maxV, initV, stepV,
 	trackConn(track.InputBegan:Connect(begin))
 	trackConn(knob.InputBegan:Connect(begin))
 	trackConn(UIS.InputChanged:Connect(function(inp)
-		if not isCleanedUp and dragging and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseMovement) then
+		if not state.isCleanedUp and dragging and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseMovement) then
 			setFromX(inp.Position.X)
 		end
 	end))
@@ -366,7 +393,7 @@ local function bindHorizontalSlider(track, fill, knob, minV, maxV, initV, stepV,
 		end
 	end))
 	task.defer(function()
-		if not isCleanedUp and track.Parent then
+		if not state.isCleanedUp and track.Parent then
 			applyVal(initV)
 		end
 	end)
@@ -393,6 +420,21 @@ gui.Name = "TRE_HUB"
 gui.ResetOnSpawn = false
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = playerGui
+
+local actions = {}
+
+local function refreshAllActiveIndicators()
+	if actions.updateNoclipButtonUI then actions.updateNoclipButtonUI() end
+	if actions.wallWalkButton then setToggle(actions.wallWalkButton, L.WALL_WALK, state.wallWalkOn) end
+	setPinnedActiveVisual("WALL_WALK", state.wallWalkOn)
+	setPinnedActiveVisual("FLOAT", state.floatOn)
+	setPinnedActiveVisual("FLOAT_CLIP", state.floatClipOn)
+	setPinnedActiveVisual("UP", state.floatUp, Color3.fromRGB(35, 120, 85))
+	setPinnedActiveVisual("DOWN", state.floatDown, Color3.fromRGB(90, 55, 75))
+	setPinnedActiveVisual("SPY", state.permTpOn)
+	setPinnedActiveVisual("TP", state.teleporting, Color3.fromRGB(50, 95, 145))
+	setPinnedActiveVisual("FLING", state.flingOn)
+end
 
 local function createPinnedAction(id, labelText, opts)
 	if pinnedButtons[id] then return pinnedButtons[id] end
@@ -434,16 +476,12 @@ local function createPinnedAction(id, labelText, opts)
 	local activeInput, moved, dragStart, startPos, holdTriggered = nil, false, nil, nil, false
 
 	local function refreshModeDot()
-		if canDragFloating then
-			modeDot.BackgroundColor3 = Color3.fromRGB(225, 55, 55)
-		else
-			modeDot.BackgroundColor3 = Color3.fromRGB(45, 205, 110)
-		end
+		modeDot.BackgroundColor3 = canDragFloating and Color3.fromRGB(225, 55, 55) or Color3.fromRGB(45, 205, 110)
 	end
 	refreshModeDot()
 
 	trackConn(modeDot.MouseButton1Click:Connect(function()
-		if isCleanedUp or isShattering then return end
+		if state.isCleanedUp or state.isShattering then return end
 		canDragFloating = not canDragFloating
 		if canDragFloating and holdTriggered and opts.onRelease then
 			holdTriggered = false
@@ -454,7 +492,7 @@ local function createPinnedAction(id, labelText, opts)
 	end))
 
 	trackConn(btn.InputBegan:Connect(function(inp)
-		if isCleanedUp or isShattering then return end
+		if state.isCleanedUp or state.isShattering then return end
 		if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then
 			if activeInput ~= nil then return end
 			activeInput, moved, holdTriggered, dragStart, startPos = inp, false, false, inp.Position, btn.Position
@@ -466,7 +504,7 @@ local function createPinnedAction(id, labelText, opts)
 	end))
 
 	trackConn(UIS.InputChanged:Connect(function(inp)
-		if isCleanedUp or isShattering or inp ~= activeInput then return end
+		if state.isCleanedUp or state.isShattering or inp ~= activeInput then return end
 		if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseMovement then
 			local delta = inp.Position - dragStart
 			if delta.Magnitude >= 8 then
@@ -495,7 +533,7 @@ local function createPinnedAction(id, labelText, opts)
 	end))
 
 	trackConn(btn.MouseButton1Click:Connect(function()
-		if not isCleanedUp and not isShattering and not moved and opts.onClick then
+		if not state.isCleanedUp and not state.isShattering and not moved and opts.onClick then
 			opts.onClick()
 		end
 	end))
@@ -514,7 +552,7 @@ local function createPinnedAction(id, labelText, opts)
 		end,
 	}
 	pinnedButtons[id] = entry
-	if refreshAllActiveIndicators then refreshAllActiveIndicators() end
+	refreshAllActiveIndicators()
 	return entry
 end
 
@@ -539,7 +577,7 @@ local function attachPlusBadge(parentBtn, id, labelText, opts, zIdx)
 	plusStroke.Parent = plusBtn
 
 	trackConn(plusBtn.MouseButton1Click:Connect(function()
-		if isCleanedUp or isShattering then return end
+		if state.isCleanedUp or state.isShattering then return end
 		if pinnedButtons[id] then
 			pinnedButtons[id].Destroy()
 			plusBtn.Text = "+"
@@ -679,6 +717,8 @@ attachRainbow(orb, 2.5)
 
 local noclipButton = makeBtn(movePage, L.NOCLIP .. ": " .. L.OFF, UDim2.fromOffset(229, 28), UDim2.fromOffset(10, 6), nil, 14, 11, true)
 local wallWalkButton = makeBtn(movePage, L.WALL_WALK .. ": " .. L.OFF, UDim2.fromOffset(229, 28), UDim2.fromOffset(10, 38), nil, 14, 11, true)
+actions.wallWalkButton = wallWalkButton
+
 local floatButton = makeBtn(movePage, L.FLOAT .. ": " .. L.OFF, UDim2.fromOffset(229, 28), UDim2.fromOffset(10, 70), nil, 14, 11, true)
 local speedBox = makeTextBox(movePage, L.SPEED .. " (" .. DEFAULT_WALK_SPEED .. ")", UDim2.fromOffset(112, 28), UDim2.fromOffset(10, 102), 14, 11)
 local jumpBox = makeTextBox(movePage, L.JUMP .. " (" .. DEFAULT_JUMP_POWER .. ")", UDim2.fromOffset(111, 28), UDim2.fromOffset(128, 102), 14, 11)
@@ -687,14 +727,14 @@ trackConn(openExtraFromMove.MouseButton1Click:Connect(function() extraFrame.Visi
 
 bindDigitsOnlyBox(speedBox, function(digits)
 	if digits == "" then
-		customWalkSpeed = nil
+		state.customWalkSpeed = nil
 		local h = getHumanoid()
 		if h then pcall(function() h.WalkSpeed = DEFAULT_WALK_SPEED end) end
 		return
 	end
 	local val = tonumber(digits)
 	if val then
-		customWalkSpeed = val
+		state.customWalkSpeed = val
 		local h = getHumanoid()
 		if h then pcall(function() h.WalkSpeed = val end) end
 	end
@@ -702,13 +742,13 @@ end)
 
 bindDigitsOnlyBox(jumpBox, function(digits)
 	if digits == "" then
-		customJumpVal = nil
+		state.customJumpVal = nil
 		setJump(DEFAULT_JUMP_POWER)
 		return
 	end
 	local val = tonumber(digits)
 	if val then
-		customJumpVal = val
+		state.customJumpVal = val
 		setJump(val)
 	end
 end)
@@ -722,24 +762,26 @@ local goPosBtn = makeBtn(extraScroll, L.GO_POS, UDim2.fromOffset(94, 28), UDim2.
 
 local floatThickLabel = makeLbl(extraScroll, L.FLOAT_THICK .. "2", UDim2.fromOffset(194, 18), UDim2.fromOffset(4, 140), 15, 11)
 floatThickLabel.Visible = false
-local floatThickSlider = createSlider(extraScroll, 4, 192, 160, 2, 8, floatThickness, 1, function(v)
-	local d = v - floatThickness
-	floatThickness = v
+local floatThickSlider = createSlider(extraScroll, 4, 192, 160, 2, 8, state.floatThickness, 1, function(v)
+	local d = v - state.floatThickness
+	state.floatThickness = v
 	floatThickLabel.Text = L.FLOAT_THICK .. v
-	if floatOn and floatPlatform and floatPlatform.Parent then
-		if floatHeight then floatHeight -= d * 0.5 end
-		floatPlatform.Size = Vector3.new(floatSideSize, floatThickness, floatSideSize)
-		if floatHeight then floatPlatform.Position = Vector3.new(floatPlatform.Position.X, floatHeight, floatPlatform.Position.Z) end
+	if state.floatOn and state.floatPlatform and state.floatPlatform.Parent then
+		if state.floatHeight then state.floatHeight -= d * 0.5 end
+		state.floatPlatform.Size = Vector3.new(state.floatSideSize, state.floatThickness, state.floatSideSize)
+		if state.floatHeight then state.floatPlatform.Position = Vector3.new(state.floatPlatform.Position.X, state.floatHeight, state.floatPlatform.Position.Z) end
 	end
 end)
 floatThickSlider.SetVisible(false)
 
 local floatSizeLabel = makeLbl(extraScroll, L.FLOAT_SIZE .. "35x35", UDim2.fromOffset(194, 18), UDim2.fromOffset(4, 178), 15, 11)
 floatSizeLabel.Visible = false
-local floatSizeSlider = createSlider(extraScroll, 4, 192, 198, 20, 60, floatSideSize, 5, function(v)
-	floatSideSize = v
+local floatSizeSlider = createSlider(extraScroll, 4, 192, 198, 20, 60, state.floatSideSize, 5, function(v)
+	state.floatSideSize = v
 	floatSizeLabel.Text = L.FLOAT_SIZE .. v .. "x" .. v
-	if floatOn and floatPlatform and floatPlatform.Parent then floatPlatform.Size = Vector3.new(floatSideSize, floatThickness, floatSideSize) end
+	if state.floatOn and state.floatPlatform and state.floatPlatform.Parent then
+		state.floatPlatform.Size = Vector3.new(state.floatSideSize, state.floatThickness, state.floatSideSize)
+	end
 end)
 floatSizeSlider.SetVisible(false)
 
@@ -750,14 +792,55 @@ local function updateFloatSlidersVis(vis)
 	extraScroll.CanvasSize = UDim2.new(0, 0, 0, vis and 228 or 144)
 end
 
--- Hệ thống LEO TƯỜNG chuẩn:
--- 1. Khoảng cách an toàn 1.3 ~ 1.6 studs (mục tiêu 1.45 studs)
--- 2. Chỉ bật/đẩy tách tường khi đang thực sự bám tường (climbAttached == true) và ấn nhảy -> không bật lùi khi đang không leo
--- 3. Di chuyển trái/phải chậm hơn lên/xuống 20% (ngang = 0.8 * dọc)
-local CLIMB_SAFE_MIN = 1.3
-local CLIMB_SAFE_MAX = 1.6
-local CLIMB_SAFE_TARGET = 1.45
-local SIDEWAYS_SPEED_MULT = 0.8
+local function shouldNoclip()
+	return state.noclipOn or state.flingOn or state.permTpOn
+end
+
+local function setNoclip(en)
+	local targetState = en and true or false
+	local ch = player.Character
+	if not ch then return end
+	if state.lastNoclipApplied == targetState and not targetState then
+		return
+	end
+	for _, p in ipairs(ch:GetDescendants()) do
+		if p:IsA("BasePart") then
+			if targetState then
+				if collisionStates[p] == nil then collisionStates[p] = p.CanCollide end
+				p.CanCollide = false
+			elseif collisionStates[p] ~= nil then
+				p.CanCollide = collisionStates[p]
+				collisionStates[p] = nil
+			end
+		end
+	end
+	state.lastNoclipApplied = targetState
+end
+
+local function updateNoclipButtonUI()
+	if state.flingOn then
+		noclipButton.Text = L.NOCLIP_LOCK
+		noclipButton.BackgroundColor3 = Color3.fromRGB(35, 110, 75)
+		setPinnedActiveVisual("NOCLIP", true)
+	else
+		setToggle(noclipButton, L.NOCLIP, state.noclipOn)
+		setPinnedActiveVisual("NOCLIP", state.noclipOn)
+	end
+end
+actions.updateNoclipButtonUI = updateNoclipButtonUI
+
+function actions.toggleNoclip()
+	if state.flingOn then
+		noclipButton.Text = L.NOCLIP_NO_OFF
+		task.delay(0.9, function() if not state.isCleanedUp and noclipButton.Parent then updateNoclipButtonUI() end end)
+		return
+	end
+	state.noclipOn = not state.noclipOn
+	updateNoclipButtonUI()
+	state.lastNoclipApplied = nil
+	setNoclip(shouldNoclip())
+end
+trackConn(noclipButton.MouseButton1Click:Connect(actions.toggleNoclip))
 
 local function resolveClimbAnimationId()
 	local ch = player.Character
@@ -781,20 +864,33 @@ local function resolveClimbAnimationId()
 end
 
 local function stopClimbAnimTrack()
-	if climbAnimTrack then
+	if state.climbAnimTrack then
 		pcall(function()
-			climbAnimTrack:Stop(0.1)
-			climbAnimTrack:Destroy()
+			state.climbAnimTrack:Stop(0.1)
+			state.climbAnimTrack:Destroy()
 		end)
-		climbAnimTrack = nil
+		state.climbAnimTrack = nil
+	end
+end
+
+local function resetWallWalkPose()
+	state.climbAttached = false
+	state.climbIdleAnchorY = nil
+	stopClimbAnimTrack()
+	local h = getHumanoid()
+	if h then
+		pcall(function()
+			h.AutoRotate = true
+			h.PlatformStand = false
+		end)
 	end
 end
 
 local function triggerClimbJumpDrop()
-	-- Chỉ tách khỏi tường khi đang thực sự bám tường; nếu không bám thì không can thiệp vận tốc
-	if not climbAttached then return end
-	climbAttached = false
-	climbReleaseUntil = os.clock() + 0.5
+	if not state.climbAttached then return end
+	state.climbAttached = false
+	state.climbIdleAnchorY = nil
+	state.climbReleaseUntil = os.clock() + 0.5
 	stopClimbAnimTrack()
 
 	local h, r = getHumanoid(), getRoot()
@@ -808,8 +904,8 @@ local function triggerClimbJumpDrop()
 					jumpBoost = math.clamp(math.sqrt(2 * workspace.Gravity * h.JumpHeight) * 0.85, 22, 72)
 				end
 			end
-			r.CFrame = r.CFrame + climbWallNormal * 0.45
-			r.AssemblyLinearVelocity = climbWallNormal * 14 + Vector3.new(0, jumpBoost, 0)
+			r.CFrame = r.CFrame + state.climbWallNormal * 0.45
+			r.AssemblyLinearVelocity = state.climbWallNormal * 14 + Vector3.new(0, jumpBoost, 0)
 			r.AssemblyAngularVelocity = Vector3.zero
 		end
 		if h then
@@ -821,22 +917,22 @@ local function triggerClimbJumpDrop()
 end
 
 local function bindClimbJumpListener(h)
-	if climbJumpConn then
-		climbJumpConn:Disconnect()
-		climbJumpConn = nil
+	if state.climbJumpConn then
+		state.climbJumpConn:Disconnect()
+		state.climbJumpConn = nil
 	end
-	if climbJumpReqConn then
-		climbJumpReqConn:Disconnect()
-		climbJumpReqConn = nil
+	if state.climbJumpReqConn then
+		state.climbJumpReqConn:Disconnect()
+		state.climbJumpReqConn = nil
 	end
-	climbJumpReqConn = trackConn(UIS.JumpRequest:Connect(function()
-		if wallWalkOn and climbAttached then
+	state.climbJumpReqConn = trackConn(UIS.JumpRequest:Connect(function()
+		if state.wallWalkOn and state.climbAttached then
 			triggerClimbJumpDrop()
 		end
 	end))
 	if not h then return end
-	climbJumpConn = trackConn(h.StateChanged:Connect(function(_, newState)
-		if wallWalkOn and climbAttached and (newState == Enum.HumanoidStateType.Jumping or newState == Enum.HumanoidStateType.Freefall) then
+	state.climbJumpConn = trackConn(h.StateChanged:Connect(function(_, newState)
+		if state.wallWalkOn and state.climbAttached and (newState == Enum.HumanoidStateType.Jumping or newState == Enum.HumanoidStateType.Freefall) then
 			if h.Jump then
 				triggerClimbJumpDrop()
 			end
@@ -847,52 +943,40 @@ end
 local function ensureClimbAnim(h, isMoving, dirSignY)
 	if not h then return end
 	local targetId = resolveClimbAnimationId()
-	if climbAnimTrack and climbAnimId ~= targetId then
+	if state.climbAnimTrack and state.climbAnimId ~= targetId then
 		stopClimbAnimTrack()
 	end
-	climbAnimId = targetId
+	state.climbAnimId = targetId
 
-	if not climbAnimTrack then
+	if not state.climbAnimTrack then
 		local animObj = h:FindFirstChildOfClass("Animator")
 		if animObj then
 			local anim = Instance.new("Animation")
-			anim.AnimationId = climbAnimId
+			anim.AnimationId = state.climbAnimId
 			local ok, tr = pcall(function() return animObj:LoadAnimation(anim) end)
 			if ok and tr then
 				tr.Priority = Enum.AnimationPriority.Action
 				tr.Looped = true
 				tr:Play(0.1)
-				climbAnimTrack = tr
+				state.climbAnimTrack = tr
 			end
 		end
 	end
 
-	if climbAnimTrack then
+	if state.climbAnimTrack then
 		pcall(function()
 			if isMoving then
-				if not climbAnimTrack.IsPlaying then
-					climbAnimTrack:Play(0.08)
+				if not state.climbAnimTrack.IsPlaying then
+					state.climbAnimTrack:Play(0.08)
 				end
 				local spd = (dirSignY and dirSignY < -0.15) and -1.15 or 1.25
-				climbAnimTrack:AdjustSpeed(spd)
+				state.climbAnimTrack:AdjustSpeed(spd)
 			else
-				if not climbAnimTrack.IsPlaying then
-					climbAnimTrack:Play(0.05)
+				if not state.climbAnimTrack.IsPlaying then
+					state.climbAnimTrack:Play(0.05)
 				end
-				climbAnimTrack:AdjustSpeed(0)
+				state.climbAnimTrack:AdjustSpeed(0)
 			end
-		end)
-	end
-end
-
-local function resetWallWalkPose()
-	climbAttached = false
-	stopClimbAnimTrack()
-	local h = getHumanoid()
-	if h then
-		pcall(function()
-			h.AutoRotate = true
-			h.PlatformStand = false
 		end)
 	end
 end
@@ -900,14 +984,8 @@ end
 local function isValidSolidWall(inst, ownChar)
 	if not inst or not inst:IsA("BasePart") then return false end
 	if ownChar and inst:IsDescendantOf(ownChar) then return false end
-	if floatPlatform and inst == floatPlatform then return false end
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr.Character and inst:IsDescendantOf(plr.Character) then
-			return false
-		end
-	end
+	if state.floatPlatform and inst == state.floatPlatform then return false end
 	if not inst.CanCollide then return false end
-	if inst.Transparency >= 0.98 then return false end
 	return true
 end
 
@@ -916,10 +994,7 @@ local function raycastSolidWall(origin, dirUnit, maxDist, ownChar)
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	local excl = {}
 	if ownChar then table.insert(excl, ownChar) end
-	if floatPlatform then table.insert(excl, floatPlatform) end
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr.Character then table.insert(excl, plr.Character) end
-	end
+	if state.floatPlatform then table.insert(excl, state.floatPlatform) end
 	params.FilterDescendantsInstances = excl
 
 	local curOrigin = origin
@@ -927,8 +1002,10 @@ local function raycastSolidWall(origin, dirUnit, maxDist, ownChar)
 	for _ = 1, 5 do
 		if remaining <= 0.05 then break end
 		local hit = workspace:Raycast(curOrigin, dirUnit * remaining, params)
-		if not hit then return nil end
-		if isValidSolidWall(hit.Instance, ownChar) and math.abs(hit.Normal.Y) < 0.5 then
+		if not hit then return nil, nil end
+		local hitChar = hit.Instance:FindFirstAncestorOfClass("Model")
+		local isPlayerPart = hitChar and Players:GetPlayerFromCharacter(hitChar) ~= nil
+		if not isPlayerPart and isValidSolidWall(hit.Instance, ownChar) and math.abs(hit.Normal.Y) < 0.5 then
 			local n = Vector3.new(hit.Normal.X, 0, hit.Normal.Z)
 			if n.Magnitude > 0.01 then
 				return n.Unit, hit.Distance + (curOrigin - origin).Magnitude
@@ -950,15 +1027,15 @@ local function findWallForClimb(ch, h, r)
 	if flatMove.Magnitude > 0.08 then
 		table.insert(candidates, flatMove.Unit)
 	end
-	if climbAttached then
-		table.insert(candidates, -climbWallNormal)
+	if state.climbAttached then
+		table.insert(candidates, -state.climbWallNormal)
 	end
 	table.insert(candidates, r.CFrame.LookVector)
 	table.insert(candidates, -r.CFrame.LookVector)
 	table.insert(candidates, r.CFrame.RightVector)
 	table.insert(candidates, -r.CFrame.RightVector)
 
-	local maxDist = climbAttached and 2.6 or 1.85
+	local maxDist = state.climbAttached and 2.6 or 1.85
 	for _, dir in ipairs(candidates) do
 		local f = Vector3.new(dir.X, 0, dir.Z)
 		if f.Magnitude > 0.01 then
@@ -977,55 +1054,58 @@ local function findWallForClimb(ch, h, r)
 end
 
 local function stepWallWalk(ch, h, r, dt)
-	if not wallWalkOn or flingOn or permTpOn or not ch or not h or not r then
-		if climbAttached then resetWallWalkPose() end
+	if not state.wallWalkOn or state.flingOn or state.permTpOn or not ch or not h or not r then
+		if state.climbAttached then resetWallWalkPose() end
 		return
 	end
 
-	if climbAttached and h.Jump then
+	if state.climbAttached and h.Jump then
 		triggerClimbJumpDrop()
 		return
 	end
 
-	if os.clock() < climbReleaseUntil then
-		if climbAttached then resetWallWalkPose() end
+	if os.clock() < state.climbReleaseUntil then
+		if state.climbAttached then resetWallWalkPose() end
 		return
 	end
 
 	local wallN, dist = findWallForClimb(ch, h, r)
 	if not wallN then
-		if climbAttached then
+		if state.climbAttached then
 			resetWallWalkPose()
 		end
 		return
 	end
 
-	if not climbAttached then
-		climbAttached = true
+	if not state.climbAttached then
+		state.climbAttached = true
+		state.climbIdleAnchorY = r.Position.Y
 		bindClimbJumpListener(h)
 	end
-	climbWallNormal = wallN
+	state.climbWallNormal = wallN
 
 	local moveDir = h.MoveDirection
 	local flatMove = Vector3.new(moveDir.X, 0, moveDir.Z)
 	local isMoving = flatMove.Magnitude > 0.08
-	local baseSpeed = (customWalkSpeed ~= nil and customWalkSpeed > 0) and customWalkSpeed or ((h.WalkSpeed > 0) and h.WalkSpeed or DEFAULT_WALK_SPEED)
+	local baseSpeed = (state.customWalkSpeed ~= nil and state.customWalkSpeed > 0) and state.customWalkSpeed or ((h.WalkSpeed > 0) and h.WalkSpeed or DEFAULT_WALK_SPEED)
 	local sideSpeed = baseSpeed * SIDEWAYS_SPEED_MULT
 	local vertBaseSpeed = math.max(baseSpeed * 0.9, 14)
 
 	local vel = Vector3.zero
 	local verticalIntent = 0
+	local targetY = r.Position.Y
 
 	if isMoving then
+		state.climbIdleAnchorY = nil
 		flatMove = flatMove.Unit
 		local cam = workspace.CurrentCamera
 		local camLook = cam and Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z) or (-wallN)
 		if camLook.Magnitude < 0.01 then camLook = -wallN else camLook = camLook.Unit end
 
-		-- Di chuyển trái/phải dọc mặt tường chậm hơn lên/xuống 20%
 		local horizMove = flatMove - wallN * flatMove:Dot(wallN)
 		local horizVel = Vector3.zero
-		if horizMove.Magnitude > 0.05 then
+		local straightness = math.abs(flatMove:Dot(-wallN))
+		if straightness < STRAIGHT_COS_20 and horizMove.Magnitude > 0.05 then
 			horizVel = horizMove.Unit * sideSpeed
 		end
 
@@ -1040,7 +1120,6 @@ local function stepWallWalk(ch, h, r, dt)
 
 		local vertVel = verticalIntent * vertBaseSpeed
 
-		-- Giữ khoảng cách an toàn 1.3 ~ 1.6 studs
 		local radialVel = Vector3.zero
 		if dist then
 			if dist > CLIMB_SAFE_MAX then
@@ -1052,18 +1131,20 @@ local function stepWallWalk(ch, h, r, dt)
 
 		vel = horizVel + Vector3.new(0, vertVel, 0) + radialVel
 	else
-		-- Bỏ nút di chuyển: đứng bám im trong khoảng an toàn 1.3 ~ 1.6 studs
+		-- Đứng im bám tường: giữ nguyên độ cao neo, tụt 0 stud/s
+		if state.climbIdleAnchorY == nil then
+			state.climbIdleAnchorY = r.Position.Y
+		end
+		targetY = state.climbIdleAnchorY
+		local radialVel = Vector3.zero
 		if dist then
 			if dist > CLIMB_SAFE_MAX then
-				vel = -wallN * math.clamp((dist - CLIMB_SAFE_TARGET) * 8, 0, 6)
+				radialVel = -wallN * math.clamp((dist - CLIMB_SAFE_TARGET) * 8, 0, 6)
 			elseif dist < CLIMB_SAFE_MIN then
-				vel = wallN * math.clamp((CLIMB_SAFE_TARGET - dist) * 8, 0, 6)
-			else
-				vel = Vector3.zero
+				radialVel = wallN * math.clamp((CLIMB_SAFE_TARGET - dist) * 8, 0, 6)
 			end
-		else
-			vel = Vector3.zero
 		end
+		vel = Vector3.new(radialVel.X, IDLE_FALL_SPEED, radialVel.Z)
 	end
 
 	local faceDir = -wallN
@@ -1080,57 +1161,27 @@ local function stepWallWalk(ch, h, r, dt)
 		if h:GetState() == Enum.HumanoidStateType.Freefall or h:GetState() == Enum.HumanoidStateType.FallingDown then
 			h:ChangeState(Enum.HumanoidStateType.Climbing)
 		end
-		r.CFrame = CFrame.lookAt(r.Position, r.Position + blendedLook)
+		local pos = Vector3.new(r.Position.X, targetY, r.Position.Z)
+		r.CFrame = CFrame.lookAt(pos, pos + blendedLook)
 		r.AssemblyLinearVelocity = vel
 		r.AssemblyAngularVelocity = Vector3.zero
 	end)
 end
 
-toggleWallWalk = function()
-	wallWalkOn = not wallWalkOn
-	if not wallWalkOn then
+function actions.toggleWallWalk()
+	state.wallWalkOn = not state.wallWalkOn
+	if not state.wallWalkOn then
 		resetWallWalkPose()
 	else
-		climbAnimId = resolveClimbAnimationId()
-		climbReleaseUntil = 0
+		state.climbAnimId = resolveClimbAnimationId()
+		state.climbReleaseUntil = 0
+		state.climbIdleAnchorY = nil
 		bindClimbJumpListener(getHumanoid())
 	end
-	setToggle(wallWalkButton, L.WALL_WALK, wallWalkOn)
-	setPinnedActiveVisual("WALL_WALK", wallWalkOn)
+	setToggle(wallWalkButton, L.WALL_WALK, state.wallWalkOn)
+	setPinnedActiveVisual("WALL_WALK", state.wallWalkOn)
 end
-trackConn(wallWalkButton.MouseButton1Click:Connect(toggleWallWalk))
-
-local function shouldNoclip() return noclipOn or flingOn or permTpOn end
-local function setNoclip(en)
-	local ch = player.Character; if not ch then return end
-	for _, p in ipairs(ch:GetDescendants()) do
-		if p:IsA("BasePart") then
-			if en then if collisionStates[p] == nil then collisionStates[p] = p.CanCollide end; p.CanCollide = false
-			elseif collisionStates[p] ~= nil then p.CanCollide = collisionStates[p]; collisionStates[p] = nil end
-		end
-	end
-end
-local function updateNoclipButtonUI()
-	if flingOn then
-		noclipButton.Text = L.NOCLIP_LOCK
-		noclipButton.BackgroundColor3 = Color3.fromRGB(35, 110, 75)
-		setPinnedActiveVisual("NOCLIP", true)
-	else
-		setToggle(noclipButton, L.NOCLIP, noclipOn)
-		setPinnedActiveVisual("NOCLIP", noclipOn)
-	end
-end
-toggleNoclip = function()
-	if flingOn then
-		noclipButton.Text = L.NOCLIP_NO_OFF
-		task.delay(0.9, function() if not isCleanedUp and noclipButton.Parent then updateNoclipButtonUI() end end)
-		return
-	end
-	noclipOn = not noclipOn
-	updateNoclipButtonUI()
-	setNoclip(shouldNoclip())
-end
-trackConn(noclipButton.MouseButton1Click:Connect(toggleNoclip))
+trackConn(wallWalkButton.MouseButton1Click:Connect(actions.toggleWallWalk))
 
 local function restoreFloatWorld()
 	for p, sc in pairs(floatClipWorldStates) do
@@ -1140,16 +1191,16 @@ local function restoreFloatWorld()
 end
 
 local function syncFloatWorld(act)
-	if not act or not floatOn or not floatPlatform or not floatPlatform.Parent then
+	if not act or not state.floatOn or not state.floatPlatform or not state.floatPlatform.Parent then
 		restoreFloatWorld()
 		return
 	end
 	local r = getRoot()
-	local boxPos = floatPlatform.Position
-	local boxSize = Vector3.new(floatSideSize + 8, math.max(floatThickness + 16, 20), floatSideSize + 8)
+	local boxPos = state.floatPlatform.Position
+	local boxSize = Vector3.new(state.floatSideSize + 8, math.max(state.floatThickness + 16, 20), state.floatSideSize + 8)
 	if r then
-		boxPos = Vector3.new(floatPlatform.Position.X, (floatPlatform.Position.Y + r.Position.Y) * 0.5, floatPlatform.Position.Z)
-		boxSize = Vector3.new(floatSideSize + 10, math.max(floatThickness + 20, math.abs(r.Position.Y - floatPlatform.Position.Y) + 16), floatSideSize + 10)
+		boxPos = Vector3.new(state.floatPlatform.Position.X, (state.floatPlatform.Position.Y + r.Position.Y) * 0.5, state.floatPlatform.Position.Z)
+		boxSize = Vector3.new(state.floatSideSize + 10, math.max(state.floatThickness + 20, math.abs(r.Position.Y - state.floatPlatform.Position.Y) + 16), state.floatSideSize + 10)
 	end
 	local ok, touching = pcall(function()
 		return workspace:GetPartBoundsInBox(CFrame.new(boxPos), boxSize)
@@ -1157,7 +1208,7 @@ local function syncFloatWorld(act)
 	local keep = {}
 	if ok and touching then
 		for _, o in ipairs(touching) do
-			if o:IsA("BasePart") and o ~= floatPlatform and (not player.Character or not o:IsDescendantOf(player.Character)) then
+			if o:IsA("BasePart") and o ~= state.floatPlatform and (not player.Character or not o:IsDescendantOf(player.Character)) then
 				if floatClipWorldStates[o] == nil then
 					floatClipWorldStates[o] = o.CanCollide
 				end
@@ -1175,60 +1226,71 @@ local function syncFloatWorld(act)
 end
 
 local function setFloatClip(en)
-	if en and not floatOn then
-		floatClipOn = false; restoreFloatWorld()
+	if en and not state.floatOn then
+		state.floatClipOn = false
+		restoreFloatWorld()
 		floatClipBtn.Text, floatClipBtn.BackgroundColor3 = L.FLOAT_NEED, Color3.fromRGB(55, 65, 90)
 		setPinnedActiveVisual("FLOAT_CLIP", false)
-		task.delay(1.1, function() if not isCleanedUp and floatClipBtn.Parent and not floatClipOn then setToggle(floatClipBtn, L.FLOAT_CLIP, false) end end)
+		task.delay(1.1, function() if not state.isCleanedUp and floatClipBtn.Parent and not state.floatClipOn then setToggle(floatClipBtn, L.FLOAT_CLIP, false) end end)
 		return
 	end
-	floatClipOn = (en and floatOn) and true or false
-	setToggle(floatClipBtn, L.FLOAT_CLIP, floatClipOn); syncFloatWorld(floatClipOn)
-	setPinnedActiveVisual("FLOAT_CLIP", floatClipOn)
+	state.floatClipOn = (en and state.floatOn) and true or false
+	setToggle(floatClipBtn, L.FLOAT_CLIP, state.floatClipOn)
+	syncFloatWorld(state.floatClipOn)
+	setPinnedActiveVisual("FLOAT_CLIP", state.floatClipOn)
 end
 
 local function stopFloat()
-	floatOn, floatUp, floatDown, floatHeight = false, false, false, nil
-	setFloatClip(false); updateFloatSlidersVis(false)
-	if floatPlatform then floatPlatform:Destroy(); floatPlatform = nil end
+	state.floatOn, state.floatUp, state.floatDown, state.floatHeight = false, false, false, nil
+	setFloatClip(false)
+	updateFloatSlidersVis(false)
+	if state.floatPlatform then state.floatPlatform:Destroy(); state.floatPlatform = nil end
 	setToggle(floatButton, L.FLOAT, false)
 	upButton.Text, downButton.Text = L.UP, L.DOWN
 	upButton.BackgroundColor3, downButton.BackgroundColor3 = Color3.fromRGB(55, 65, 90), Color3.fromRGB(55, 65, 90)
 	setPinnedActiveVisual("FLOAT", false)
 	setPinnedActiveVisual("UP", false, Color3.fromRGB(35, 120, 85))
 	setPinnedActiveVisual("DOWN", false, Color3.fromRGB(90, 55, 75))
+	state.lastNoclipApplied = nil
 	setNoclip(shouldNoclip())
 end
 
 local function startFloat()
 	local r = getRoot(); if not r then return end
-	if floatPlatform then floatPlatform:Destroy() end
-	floatPlatform = Instance.new("Part")
-	floatPlatform.Name, floatPlatform.Size, floatPlatform.Anchored, floatPlatform.CanCollide = "TRE_FLOAT_PLATFORM", Vector3.new(floatSideSize, floatThickness, floatSideSize), true, true
-	floatPlatform.Transparency, floatPlatform.Material, floatPlatform.Color, floatPlatform.Parent = 0.25, Enum.Material.SmoothPlastic, Color3.fromRGB(35, 170, 130), workspace
-	floatHeight = r.Position.Y - (3 + floatThickness * 0.5)
-	floatPlatform.Position = Vector3.new(r.Position.X, floatHeight, r.Position.Z)
-	floatOn = true; setToggle(floatButton, L.FLOAT, true); updateFloatSlidersVis(true)
+	if state.floatPlatform then state.floatPlatform:Destroy() end
+	state.floatPlatform = Instance.new("Part")
+	state.floatPlatform.Name, state.floatPlatform.Size, state.floatPlatform.Anchored, state.floatPlatform.CanCollide = "TRE_FLOAT_PLATFORM", Vector3.new(state.floatSideSize, state.floatThickness, state.floatSideSize), true, true
+	state.floatPlatform.Transparency, state.floatPlatform.Material, state.floatPlatform.Color, state.floatPlatform.Parent = 0.25, Enum.Material.SmoothPlastic, Color3.fromRGB(35, 170, 130), workspace
+	state.floatHeight = r.Position.Y - (3 + state.floatThickness * 0.5)
+	state.floatPlatform.Position = Vector3.new(r.Position.X, state.floatHeight, r.Position.Z)
+	state.floatOn = true
+	setToggle(floatButton, L.FLOAT, true)
+	updateFloatSlidersVis(true)
 	setPinnedActiveVisual("FLOAT", true)
 end
 
-toggleFloat = function() if floatOn then stopFloat() else startFloat() end end
-toggleFloatClip = function() if not floatOn then setFloatClip(true) else setFloatClip(not floatClipOn) end end
+function actions.toggleFloat()
+	if state.floatOn then stopFloat() else startFloat() end
+end
 
-trackConn(floatButton.MouseButton1Click:Connect(toggleFloat))
-trackConn(floatClipBtn.MouseButton1Click:Connect(toggleFloatClip))
+function actions.toggleFloatClip()
+	if not state.floatOn then setFloatClip(true) else setFloatClip(not state.floatClipOn) end
+end
 
-setFloatUpState = function(st)
-	local act = (floatOn and st) and true or false
-	floatUp = act
+trackConn(floatButton.MouseButton1Click:Connect(actions.toggleFloat))
+trackConn(floatClipBtn.MouseButton1Click:Connect(actions.toggleFloatClip))
+
+function actions.setFloatUpState(st)
+	local act = (state.floatOn and st) and true or false
+	state.floatUp = act
 	upButton.Text = act and (L.UP .. L.ACTIVE_TAG) or L.UP
 	upButton.BackgroundColor3 = act and Color3.fromRGB(45, 175, 105) or Color3.fromRGB(55, 65, 90)
 	setPinnedActiveVisual("UP", act, Color3.fromRGB(35, 120, 85))
 end
 
-setFloatDownState = function(st)
-	local act = (floatOn and st) and true or false
-	floatDown = act
+function actions.setFloatDownState(st)
+	local act = (state.floatOn and st) and true or false
+	state.floatDown = act
 	downButton.Text = act and (L.DOWN .. L.ACTIVE_TAG) or L.DOWN
 	downButton.BackgroundColor3 = act and Color3.fromRGB(45, 175, 105) or Color3.fromRGB(55, 65, 90)
 	setPinnedActiveVisual("DOWN", act, Color3.fromRGB(90, 55, 75))
@@ -1237,7 +1299,7 @@ end
 for dir, btn in pairs({ UP = upButton, DOWN = downButton }) do
 	local activeMenuInput = nil
 	local function setD(st)
-		if dir == "UP" then setFloatUpState(st) else setFloatDownState(st) end
+		if dir == "UP" then actions.setFloatUpState(st) else actions.setFloatDownState(st) end
 	end
 	trackConn(btn.InputBegan:Connect(function(inp)
 		if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then
@@ -1248,7 +1310,7 @@ for dir, btn in pairs({ UP = upButton, DOWN = downButton }) do
 		end
 	end))
 	trackConn(UIS.InputEnded:Connect(function(inp)
-		if inp == activeMenuInput and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1) then
+		if inp == activeMenuInput and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType.MouseButton1) then
 			activeMenuInput = nil
 			setD(false)
 		end
@@ -1270,86 +1332,80 @@ trackConn(openExtraFromPlayer.MouseButton1Click:Connect(function() extraFrame.Vi
 
 local flingForceLabel = makeLbl(playerPage, L.FLING_FORCE .. DEFAULT_FLING_FORCE, UDim2.fromOffset(229, 16), UDim2.fromOffset(10, 118), 14, 10)
 createSlider(playerPage, 10, 229, 136, 500, MAX_FLING_FORCE, DEFAULT_FLING_FORCE, 1, function(v)
-	flingForce = v; flingForceLabel.Text = L.FLING_FORCE .. v
-	if flingAngularVelocity and flingAngularVelocity.Parent then flingAngularVelocity.AngularVelocity = Vector3.new(0, math.clamp(flingForce * 0.04, 25, 320), 0) end
+	state.flingForce = v
+	flingForceLabel.Text = L.FLING_FORCE .. v
+	if state.flingAngularVelocity and state.flingAngularVelocity.Parent then
+		state.flingAngularVelocity.AngularVelocity = Vector3.new(0, math.clamp(state.flingForce * 0.04, 25, 320), 0)
+	end
 end)
 
 local flingToggleBtn = makeBtn(playerPage, L.FLING .. ": " .. L.OFF, UDim2.fromOffset(229, 26), UDim2.fromOffset(10, 150), nil, 14, 10, true)
 local flingStatusLabel = makeLbl(playerPage, L.FLING_STATUS .. L.FLING_NONE, UDim2.fromOffset(229, 16), UDim2.fromOffset(10, 180), 14, 10, Color3.fromRGB(185, 205, 225))
 playerPage.CanvasSize = UDim2.new(0, 0, 0, 202)
 
-refreshAllActiveIndicators = function()
-	updateNoclipButtonUI()
-	setToggle(wallWalkButton, L.WALL_WALK, wallWalkOn)
-	setPinnedActiveVisual("WALL_WALK", wallWalkOn)
-	setPinnedActiveVisual("FLOAT", floatOn)
-	setPinnedActiveVisual("FLOAT_CLIP", floatClipOn)
-	setPinnedActiveVisual("UP", floatUp, Color3.fromRGB(35, 120, 85))
-	setPinnedActiveVisual("DOWN", floatDown, Color3.fromRGB(90, 55, 75))
-	setPinnedActiveVisual("SPY", permTpOn)
-	setPinnedActiveVisual("TP", teleporting, Color3.fromRGB(50, 95, 145))
-	setPinnedActiveVisual("FLING", flingOn)
-end
-
 attachPlusBadge(noclipButton, "NOCLIP", L.NOCLIP, {
 	w = 114, h = 34, pos = UDim2.fromScale(0.5, 0.36),
-	onClick = function() toggleNoclip() end,
+	onClick = function() actions.toggleNoclip() end,
 })
 attachPlusBadge(wallWalkButton, "WALL_WALK", L.WALL_WALK, {
 	w = 114, h = 34, pos = UDim2.fromScale(0.5, 0.39),
-	onClick = function() toggleWallWalk() end,
+	onClick = function() actions.toggleWallWalk() end,
 })
 attachPlusBadge(floatButton, "FLOAT", L.FLOAT, {
 	w = 112, h = 34, pos = UDim2.fromScale(0.5, 0.42),
-	onClick = function() toggleFloat() end,
+	onClick = function() actions.toggleFloat() end,
 })
 attachPlusBadge(floatClipBtn, "FLOAT_CLIP", L.FLOAT_CLIP, {
 	w = 112, h = 34, pos = UDim2.fromScale(0.5, 0.48),
-	onClick = function() toggleFloatClip() end,
+	onClick = function() actions.toggleFloatClip() end,
 })
 attachPlusBadge(upButton, "UP", L.UP, {
 	w = 104, h = 34, pos = UDim2.fromScale(0.5, 0.54), bg = Color3.fromRGB(35, 120, 85),
-	onPress = function() setFloatUpState(true) end,
-	onRelease = function() setFloatUpState(false) end,
+	onPress = function() actions.setFloatUpState(true) end,
+	onRelease = function() actions.setFloatUpState(false) end,
 })
 attachPlusBadge(downButton, "DOWN", L.DOWN, {
 	w = 104, h = 34, pos = UDim2.fromScale(0.5, 0.60), bg = Color3.fromRGB(90, 55, 75),
-	onPress = function() setFloatDownState(true) end,
-	onRelease = function() setFloatDownState(false) end,
+	onPress = function() actions.setFloatDownState(true) end,
+	onRelease = function() actions.setFloatDownState(false) end,
 })
 attachPlusBadge(permTpButton, "SPY", L.SPY, {
 	w = 104, h = 34, pos = UDim2.fromScale(0.5, 0.38),
-	onClick = function() toggleSpy() end,
+	onClick = function() actions.toggleSpy() end,
 })
 attachPlusBadge(teleportButton, "TP", L.TP, {
 	w = 104, h = 34, pos = UDim2.fromScale(0.5, 0.44), bg = Color3.fromRGB(50, 95, 145),
-	onClick = function() triggerTeleport() end,
+	onClick = function() actions.triggerTeleport() end,
 })
 attachPlusBadge(savePosBtn, "SAVE_POS", L.SAVE_POS, {
 	w = 104, h = 34, pos = UDim2.fromScale(0.5, 0.50),
-	onClick = function() triggerSavePos() end,
+	onClick = function() actions.triggerSavePos() end,
 })
 attachPlusBadge(goPosBtn, "GO_POS", L.GO_POS, {
 	w = 104, h = 34, pos = UDim2.fromScale(0.5, 0.56),
-	onClick = function() triggerGoPos() end,
+	onClick = function() actions.triggerGoPos() end,
 })
 attachPlusBadge(flingToggleBtn, "FLING", L.FLING, {
 	w = 112, h = 34, pos = UDim2.fromScale(0.5, 0.62),
-	onClick = function() toggleFling() end,
+	onClick = function() actions.toggleFling() end,
 })
 
 local function getFlingTargets()
 	local t = {}
-	for _, p in ipairs(Players:GetPlayers()) do if p ~= player and selectedFlingPlayers[p] then table.insert(t, p) end end
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= player and state.selectedFlingPlayers[p] then table.insert(t, p) end
+	end
 	return t
 end
+
 local function updateFlingSummary()
 	local o = getFlingTargets()
 	flingSelectBtn.Text = L.FLING_TARGETS .. " (" .. #o .. ")"
 	flingStatusLabel.Text = (#o == 0 and (L.FLING_STATUS .. L.FLING_NONE)) or (#o == 1 and (L.FLING .. ": @" .. o[1].Name) or (L.FLING .. ": " .. #o .. L.FLING_PEOPLE))
 end
+
 local function updateTargetLabel()
-	selectedLabel.Text = (selectedPlayer and selectedPlayer.Parent == Players) and (L.TARGET .. "@" .. selectedPlayer.Name) or (L.TARGET .. L.NO_TARGET)
+	selectedLabel.Text = (state.selectedPlayer and state.selectedPlayer.Parent == Players) and (L.TARGET .. "@" .. state.selectedPlayer.Name) or (L.TARGET .. L.NO_TARGET)
 end
 
 local function makeSubPanel(name, size, pos, z, titleTxt)
@@ -1380,54 +1436,74 @@ local clearAllFlingBtn = makeBtn(flingPanel, L.CLEAR_ALL, UDim2.new(0.5, -13, 0,
 local flingScroll, flingLayout = makeListBox(flingPanel, UDim2.fromOffset(10, 70), -76)
 
 local function refreshPlayerList()
-	if isCleanedUp then return end
+	if state.isCleanedUp then return end
 	for _, i in ipairs(playerScroll:GetChildren()) do if i:IsA("TextButton") then i:Destroy() end end
 	for _, t in ipairs(Players:GetPlayers()) do
 		if t ~= player then
-			local row = makeBtn(playerScroll, t.DisplayName .. " (@" .. t.Name .. ")", UDim2.new(1, -10, 0, 34), UDim2.fromOffset(0, 0), t == selectedPlayer and Color3.fromRGB(45, 130, 90) or Color3.fromRGB(55, 65, 90), 17, 13)
-			trackConn(row.MouseButton1Click:Connect(function() selectedPlayer = (t.Parent == Players) and t or nil; updateTargetLabel(); refreshPlayerList() end))
+			local row = makeBtn(playerScroll, t.DisplayName .. " (@" .. t.Name .. ")", UDim2.new(1, -10, 0, 34), UDim2.fromOffset(0, 0), t == state.selectedPlayer and Color3.fromRGB(45, 130, 90) or Color3.fromRGB(55, 65, 90), 17, 13)
+			trackConn(row.MouseButton1Click:Connect(function()
+				state.selectedPlayer = (t.Parent == Players) and t or nil
+				updateTargetLabel()
+				refreshPlayerList()
+			end))
 		end
 	end
 	playerScroll.CanvasSize = UDim2.new(0, 0, 0, playerLayout.AbsoluteContentSize.Y + 10)
 end
 
 local function refreshFlingList()
-	if isCleanedUp then return end
+	if state.isCleanedUp then return end
 	for _, i in ipairs(flingScroll:GetChildren()) do if i:IsA("TextButton") then i:Destroy() end end
 	for _, t in ipairs(Players:GetPlayers()) do
 		if t ~= player then
-			local pk = selectedFlingPlayers[t] == true
+			local pk = state.selectedFlingPlayers[t] == true
 			local row = makeBtn(flingScroll, (pk and "[X] " or "[ ] ") .. t.DisplayName .. " (@" .. t.Name .. ")", UDim2.new(1, -10, 0, 34), UDim2.fromOffset(0, 0), pk and Color3.fromRGB(45, 130, 90) or Color3.fromRGB(55, 65, 90), 17, 13)
-			trackConn(row.MouseButton1Click:Connect(function() selectedFlingPlayers[t] = (t.Parent == Players) and (not selectedFlingPlayers[t]) or nil; updateFlingSummary(); refreshFlingList() end))
+			trackConn(row.MouseButton1Click:Connect(function()
+				state.selectedFlingPlayers[t] = (t.Parent == Players) and (not state.selectedFlingPlayers[t]) or nil
+				updateFlingSummary()
+				refreshFlingList()
+			end))
 		end
 	end
 	flingScroll.CanvasSize = UDim2.new(0, 0, 0, flingLayout.AbsoluteContentSize.Y + 10)
 end
 
-trackConn(selectAllFlingBtn.MouseButton1Click:Connect(function() for _, t in ipairs(Players:GetPlayers()) do if t ~= player then selectedFlingPlayers[t] = true end end; updateFlingSummary(); refreshFlingList() end))
-trackConn(clearAllFlingBtn.MouseButton1Click:Connect(function() table.clear(selectedFlingPlayers); updateFlingSummary(); refreshFlingList() end))
+trackConn(selectAllFlingBtn.MouseButton1Click:Connect(function()
+	for _, t in ipairs(Players:GetPlayers()) do if t ~= player then state.selectedFlingPlayers[t] = true end end
+	updateFlingSummary()
+	refreshFlingList()
+end))
+trackConn(clearAllFlingBtn.MouseButton1Click:Connect(function()
+	table.clear(state.selectedFlingPlayers)
+	updateFlingSummary()
+	refreshFlingList()
+end))
 trackConn(flingSelectBtn.MouseButton1Click:Connect(function() playerPanel.Visible = false; refreshFlingList(); flingPanel.Visible = true end))
 trackConn(flingPanelClose.MouseButton1Click:Connect(function() flingPanel.Visible = false end))
 trackConn(playerListButton.MouseButton1Click:Connect(function() flingPanel.Visible = false; refreshPlayerList(); playerPanel.Visible = true end))
 trackConn(panelClose.MouseButton1Click:Connect(function() playerPanel.Visible = false end))
 
 local function setPermanentTp(en)
-	if en and (not selectedPlayer or selectedPlayer.Parent ~= Players) then
-		permTpOn = false; setPermTpVis(false, L.NO_TARGET)
-		task.delay(1.2, function() if not isCleanedUp and not permTpOn then setPermTpVis(false) end end)
+	if en and (not state.selectedPlayer or state.selectedPlayer.Parent ~= Players) then
+		state.permTpOn = false
+		setPermTpVis(false, L.NO_TARGET)
+		task.delay(1.2, function() if not state.isCleanedUp and not state.permTpOn then setPermTpVis(false) end end)
 		return
 	end
-	permTpOn = en; setPermTpVis(permTpOn); setNoclip(shouldNoclip())
+	state.permTpOn = en
+	setPermTpVis(state.permTpOn)
+	state.lastNoclipApplied = nil
+	setNoclip(shouldNoclip())
 end
 
 local function returnFromTp()
-	if not teleporting then return end
-	teleportToken += 1
-	if player.Character and player.Character.Parent and teleportReturnCFrame then
-		player.Character:PivotTo(teleportReturnCFrame)
+	if not state.teleporting then return end
+	state.teleportToken += 1
+	if player.Character and player.Character.Parent and state.teleportReturnCFrame then
+		player.Character:PivotTo(state.teleportReturnCFrame)
 		zeroCharacterMomentum()
 	end
-	teleportReturnCFrame, teleporting, teleportButton.Text = nil, false, L.TP
+	state.teleportReturnCFrame, state.teleporting, teleportButton.Text = nil, false, L.TP
 	setPinnedActiveVisual("TP", false, Color3.fromRGB(50, 95, 145))
 end
 
@@ -1445,51 +1521,65 @@ local function getBehindTargetCFrame(tr)
 	return CFrame.lookAt(behindPos, lookTarget)
 end
 
-toggleSpy = function() setPermanentTp(not permTpOn) end
-triggerTeleport = function()
-	if teleporting then returnFromTp(); return end
-	if not selectedPlayer or selectedPlayer.Parent ~= Players then
+function actions.toggleSpy()
+	setPermanentTp(not state.permTpOn)
+end
+
+function actions.triggerTeleport()
+	if state.teleporting then returnFromTp(); return end
+	if not state.selectedPlayer or state.selectedPlayer.Parent ~= Players then
 		teleportButton.Text = L.PICK
-		task.delay(1.2, function() if not isCleanedUp and not teleporting then teleportButton.Text = L.TP end end)
+		task.delay(1.2, function() if not state.isCleanedUp and not state.teleporting then teleportButton.Text = L.TP end end)
 		return
 	end
 	local ch, r = player.Character, getRoot()
-	local tr = selectedPlayer.Character and selectedPlayer.Character:FindFirstChild("HumanoidRootPart")
+	local tr = state.selectedPlayer.Character and state.selectedPlayer.Character:FindFirstChild("HumanoidRootPart")
 	if not r or not tr then return end
-	teleporting = true; teleportToken += 1; local tok = teleportToken
-	teleportReturnCFrame, teleportButton.Text = ch:GetPivot(), L.CANCEL .. L.ACTIVE_TAG
+	state.teleporting = true
+	state.teleportToken += 1
+	local tok = state.teleportToken
+	state.teleportReturnCFrame, teleportButton.Text = ch:GetPivot(), L.CANCEL .. L.ACTIVE_TAG
 	setPinnedActiveVisual("TP", true, Color3.fromRGB(50, 95, 145))
 	ch:PivotTo(getBehindTargetCFrame(tr))
-	task.delay(3, function() if not isCleanedUp and tok == teleportToken then returnFromTp() end end)
+	task.delay(3, function() if not state.isCleanedUp and tok == state.teleportToken then returnFromTp() end end)
 end
 
-trackConn(permTpButton.MouseButton1Click:Connect(toggleSpy))
-trackConn(teleportButton.MouseButton1Click:Connect(triggerTeleport))
+trackConn(permTpButton.MouseButton1Click:Connect(actions.toggleSpy))
+trackConn(teleportButton.MouseButton1Click:Connect(actions.triggerTeleport))
 
-local activeFlingTarget = nil
 local function restoreFlingCam()
 	camera = workspace.CurrentCamera
-	if camera and flingCamActive then
-		flingCamActive = false
-		pcall(function() camera.CameraType = Enum.CameraType.Custom; local h = getHumanoid(); if h then camera.CameraSubject = h end end)
+	if camera and state.flingCamActive then
+		state.flingCamActive = false
+		pcall(function()
+			camera.CameraType = Enum.CameraType.Custom
+			local h = getHumanoid()
+			if h then camera.CameraSubject = h end
+		end)
 	end
 end
+
 local function stopFlingSpin()
-	if flingAngularVelocity then flingAngularVelocity:Destroy(); flingAngularVelocity = nil end
-	if flingSpinAttachment then flingSpinAttachment:Destroy(); flingSpinAttachment = nil end
+	if state.flingAngularVelocity then state.flingAngularVelocity:Destroy(); state.flingAngularVelocity = nil end
+	if state.flingSpinAttachment then state.flingSpinAttachment:Destroy(); state.flingSpinAttachment = nil end
 end
+
 local function returnFromFling()
-	local sv = flingReturnCFrame; flingReturnCFrame, activeFlingTarget = nil, nil
-	stopFlingSpin(); restoreFlingCam()
+	local sv = state.flingReturnCFrame
+	state.flingReturnCFrame, state.activeFlingTarget = nil, nil
+	stopFlingSpin()
+	restoreFlingCam()
 	local ch = player.Character
 	if ch and ch.Parent and sv then pcall(function() ch:PivotTo(sv) end) end
 	zeroCharacterMomentum()
+	state.lastNoclipApplied = nil
 	setNoclip(shouldNoclip())
 end
+
 local function stopAllFling(shRet)
-	flingToken += 1
-	flingOn = false
-	noclipOn = false
+	state.flingToken += 1
+	state.flingOn = false
+	state.noclipOn = false
 	updateNoclipButtonUI()
 	restoreFlingCam()
 	setToggle(flingToggleBtn, L.FLING, false)
@@ -1497,38 +1587,45 @@ local function stopAllFling(shRet)
 	if shRet then
 		returnFromFling()
 	else
-		activeFlingTarget, flingReturnCFrame = nil, nil
+		state.activeFlingTarget, state.flingReturnCFrame = nil, nil
 		stopFlingSpin()
 		zeroCharacterMomentum()
+		state.lastNoclipApplied = nil
 		setNoclip(shouldNoclip())
 	end
 	updateFlingSummary()
 end
 
-triggerSavePos = function()
-	if player.Character then savedCheckpoint = player.Character:GetPivot(); savePosBtn.Text = L.SAVED
-		task.delay(1, function() if not isCleanedUp and savePosBtn.Parent then savePosBtn.Text = L.SAVE_POS end end)
+function actions.triggerSavePos()
+	if player.Character then
+		state.savedCheckpoint = player.Character:GetPivot()
+		savePosBtn.Text = L.SAVED
+		task.delay(1, function() if not state.isCleanedUp and savePosBtn.Parent then savePosBtn.Text = L.SAVE_POS end end)
 	end
 end
 
-triggerGoPos = function()
-	if not player.Character or not savedCheckpoint then return end
-	if flingOn then stopAllFling(false) end
-	if teleporting then teleportToken += 1; teleportReturnCFrame, teleporting, teleportButton.Text = nil, false, L.TP; setPinnedActiveVisual("TP", false, Color3.fromRGB(50, 95, 145)) end
+function actions.triggerGoPos()
+	if not player.Character or not state.savedCheckpoint then return end
+	if state.flingOn then stopAllFling(false) end
+	if state.teleporting then
+		state.teleportToken += 1
+		state.teleportReturnCFrame, state.teleporting, teleportButton.Text = nil, false, L.TP
+		setPinnedActiveVisual("TP", false, Color3.fromRGB(50, 95, 145))
+	end
 	stopFlingSpin()
 	zeroCharacterMomentum()
-	player.Character:PivotTo(savedCheckpoint)
+	player.Character:PivotTo(state.savedCheckpoint)
 	zeroCharacterMomentum()
 	task.defer(function()
-		if not isCleanedUp and player.Character and savedCheckpoint then
+		if not state.isCleanedUp and player.Character and state.savedCheckpoint then
 			zeroCharacterMomentum()
-			player.Character:PivotTo(savedCheckpoint)
+			player.Character:PivotTo(state.savedCheckpoint)
 		end
 	end)
 end
 
-trackConn(savePosBtn.MouseButton1Click:Connect(triggerSavePos))
-trackConn(goPosBtn.MouseButton1Click:Connect(triggerGoPos))
+trackConn(savePosBtn.MouseButton1Click:Connect(actions.triggerSavePos))
+trackConn(goPosBtn.MouseButton1Click:Connect(actions.triggerGoPos))
 
 local function getTargetRoot(tp)
 	if not tp or tp.Parent ~= Players then return nil end
@@ -1541,48 +1638,50 @@ end
 local function isTargetFlungAway(tp, tr)
 	if not tp or not tr then return true end
 	local now = os.clock()
-	if (flingSkipUntil[tp] or 0) > now then return true end
+	if (state.flingSkipUntil[tp] or 0) > now then return true end
 	local spd = tr.AssemblyLinearVelocity.Magnitude
-	local prev = flingPrevSpeeds[tp]
-	flingPrevSpeeds[tp] = spd
+	local prev = state.flingPrevSpeeds[tp]
+	state.flingPrevSpeeds[tp] = spd
 	if (prev ~= nil and prev <= 75 and spd >= 160) or spd >= 180 then
-		flingSkipUntil[tp] = now + 2.5
-		flingPrevSpeeds[tp] = nil
+		state.flingSkipUntil[tp] = now + 2.5
+		state.flingPrevSpeeds[tp] = nil
 		return true
 	end
 	return false
 end
 
-toggleFling = function()
-	if flingOn then stopAllFling(true); return end
+function actions.toggleFling()
+	if state.flingOn then stopAllFling(true); return end
 	if #getFlingTargets() == 0 then
 		flingToggleBtn.Text = L.NO_TARGET
-		task.delay(1.2, function() if not isCleanedUp and not flingOn then setToggle(flingToggleBtn, L.FLING, false) end end)
+		task.delay(1.2, function() if not state.isCleanedUp and not state.flingOn then setToggle(flingToggleBtn, L.FLING, false) end end)
 		return
 	end
-	if permTpOn then setPermanentTp(false) end
+	if state.permTpOn then setPermanentTp(false) end
 	stopAllFling(false)
-	if player.Character then flingReturnCFrame = player.Character:GetPivot() end
-	flingToken += 1; local tok = flingToken
-	flingOn = true
-	noclipOn = true
+	if player.Character then state.flingReturnCFrame = player.Character:GetPivot() end
+	state.flingToken += 1
+	local tok = state.flingToken
+	state.flingOn = true
+	state.noclipOn = true
 	updateNoclipButtonUI()
+	state.lastNoclipApplied = nil
 	setNoclip(true)
 	setToggle(flingToggleBtn, L.FLING, true)
 	setPinnedActiveVisual("FLING", true)
-	table.clear(flingSkipUntil)
-	table.clear(flingPrevSpeeds)
-	flingTargetIdx = 0
+	table.clear(state.flingSkipUntil)
+	table.clear(state.flingPrevSpeeds)
+	state.flingTargetIdx = 0
 
 	task.spawn(function()
 		local currentTarget = nil
 		local switchedAt = 0
-		while not isCleanedUp and flingOn and tok == flingToken do
+		while not state.isCleanedUp and state.flingOn and tok == state.flingToken do
 			local list = getFlingTargets()
 			if #list == 0 then break end
 			local now = os.clock()
 			local needSwitch = false
-			if not currentTarget or currentTarget.Parent ~= Players or not selectedFlingPlayers[currentTarget] then
+			if not currentTarget or currentTarget.Parent ~= Players or not state.selectedFlingPlayers[currentTarget] then
 				needSwitch = true
 			else
 				local ctr = getTargetRoot(currentTarget)
@@ -1596,12 +1695,12 @@ toggleFling = function()
 			if needSwitch then
 				local chosen = nil
 				for step = 1, #list do
-					local idx = ((flingTargetIdx + step - 1) % #list) + 1
+					local idx = ((state.flingTargetIdx + step - 1) % #list) + 1
 					local cand = list[idx]
 					local tr = getTargetRoot(cand)
 					if tr and not isTargetFlungAway(cand, tr) then
 						chosen = cand
-						flingTargetIdx = idx
+						state.flingTargetIdx = idx
 						break
 					end
 				end
@@ -1609,32 +1708,41 @@ toggleFling = function()
 				switchedAt = now
 				if currentTarget then
 					local tr = getTargetRoot(currentTarget)
-					flingPrevSpeeds[currentTarget] = tr and tr.AssemblyLinearVelocity.Magnitude or 0
+					state.flingPrevSpeeds[currentTarget] = tr and tr.AssemblyLinearVelocity.Magnitude or 0
 				end
 			end
 
-			activeFlingTarget = currentTarget
+			state.activeFlingTarget = currentTarget
 			if not currentTarget then restoreFlingCam() end
 			flingStatusLabel.Text = currentTarget and (L.FLING .. ": @" .. currentTarget.Name) or L.FLING_WAIT
 			task.wait(0.05)
 		end
-		if not isCleanedUp and tok == flingToken and flingOn then stopAllFling(true) end
+		if not state.isCleanedUp and tok == state.flingToken and state.flingOn then stopAllFling(true) end
 	end)
 end
 
-trackConn(flingToggleBtn.MouseButton1Click:Connect(toggleFling))
+trackConn(flingToggleBtn.MouseButton1Click:Connect(actions.toggleFling))
 
 local function cleanupHub(destGui)
-	if isCleanedUp then return end
-	isCleanedUp = true
-	wallWalkOn = false
+	if state.isCleanedUp then return end
+	state.isCleanedUp = true
+	state.wallWalkOn = false
 	resetWallWalkPose()
 	clearPinnedButtons()
-	permTpOn = false; returnFromTp()
-	flingToken += 1; flingOn = false; activeFlingTarget, flingReturnCFrame = nil, nil; stopFlingSpin(); restoreFlingCam()
-	floatOn, floatUp, floatDown, floatHeight = false, false, false, nil; floatClipOn = false; restoreFloatWorld()
-	if floatPlatform then floatPlatform:Destroy(); floatPlatform = nil end
-	noclipOn = false; setNoclip(false)
+	state.permTpOn = false
+	returnFromTp()
+	state.flingToken += 1
+	state.flingOn = false
+	state.activeFlingTarget, state.flingReturnCFrame = nil, nil
+	stopFlingSpin()
+	restoreFlingCam()
+	state.floatOn, state.floatUp, state.floatDown, state.floatHeight = false, false, false, nil
+	state.floatClipOn = false
+	restoreFloatWorld()
+	if state.floatPlatform then state.floatPlatform:Destroy(); state.floatPlatform = nil end
+	state.noclipOn = false
+	state.lastNoclipApplied = nil
+	setNoclip(false)
 	for _, c in ipairs(connections) do if c and c.Connected then pcall(function() c:Disconnect() end) end end
 	table.clear(connections)
 	if destGui and gui and gui.Parent then pcall(function() gui:Destroy() end) end
@@ -1669,7 +1777,8 @@ local function spawnGridShards(src, rng, pal, bud, fadeDel)
 end
 
 local function shatterMenu(onDone)
-	if isShattering then return end; isShattering = true
+	if state.isShattering then return end
+	state.isShattering = true
 	clearPinnedButtons()
 	local rng = Random.new()
 	local pal = { Color3.fromRGB(255,0,0), Color3.fromRGB(255,127,0), Color3.fromRGB(255,255,0), Color3.fromRGB(0,255,0), Color3.fromRGB(0,170,255), Color3.fromRGB(75,0,255), Color3.fromRGB(238,0,255) }
@@ -1680,76 +1789,95 @@ local function shatterMenu(onDone)
 end
 
 trackConn(RunService.Heartbeat:Connect(function(dt)
-	if isCleanedUp then return end
+	if state.isCleanedUp then return end
 	applyMoveStats()
-	rainbowAngle = (rainbowAngle + dt * 135) % 360
-	for _, g in ipairs(rainbowGradients) do if g and g.Parent then g.Rotation = rainbowAngle end end
+	state.rainbowAngle = (state.rainbowAngle + dt * 135) % 360
+	for _, g in ipairs(rainbowGradients) do if g and g.Parent then g.Rotation = state.rainbowAngle end end
 	local ch, h, r = player.Character, getHumanoid(), getRoot()
 
-	local underFloatThreshold = floatOn and floatHeight and (floatHeight + floatThickness * 0.5 - 0.1) or nil
-	local targetRootForSpy = permTpOn and getTargetRoot(selectedPlayer) or nil
+	local underFloatThreshold = state.floatOn and state.floatHeight and (state.floatHeight + state.floatThickness * 0.5 - 0.1) or nil
+	local targetRootForSpy = state.permTpOn and getTargetRoot(state.selectedPlayer) or nil
 	local targetBelowFloat = underFloatThreshold and targetRootForSpy and (targetRootForSpy.Position.Y < underFloatThreshold) or false
-	local selfBelowFloat = underFloatThreshold and r and (r.Position.Y < underFloatThreshold) and not floatUp and not floatDown or false
+	local selfBelowFloat = underFloatThreshold and r and (r.Position.Y < underFloatThreshold) and not state.floatUp and not state.floatDown or false
 
 	local rescued = false
 	if ch and r and (selfBelowFloat or targetBelowFloat) then
 		rescued = true
-		if permTpOn then permTpOn = false; setPermTpVis(false) end
-		if teleporting then teleportToken += 1; teleportReturnCFrame, teleporting, teleportButton.Text = nil, false, L.TP; setPinnedActiveVisual("TP", false, Color3.fromRGB(50, 95, 145)) end
-		if flingOn then stopAllFling(false) end
-		setFloatUpState(false)
-		setFloatDownState(false)
-		if not floatPlatform or not floatPlatform.Parent then
-			floatPlatform = Instance.new("Part"); floatPlatform.Name, floatPlatform.Anchored, floatPlatform.CanCollide = "TRE_FLOAT_PLATFORM", true, true
-			floatPlatform.Transparency, floatPlatform.Material, floatPlatform.Color, floatPlatform.Parent = 0.25, Enum.Material.SmoothPlastic, Color3.fromRGB(35, 170, 130), workspace
+		if state.permTpOn then state.permTpOn = false; setPermTpVis(false) end
+		if state.teleporting then
+			state.teleportToken += 1
+			state.teleportReturnCFrame, state.teleporting, teleportButton.Text = nil, false, L.TP
+			setPinnedActiveVisual("TP", false, Color3.fromRGB(50, 95, 145))
 		end
-		floatPlatform.Size, floatPlatform.Position = Vector3.new(floatSideSize, floatThickness, floatSideSize), Vector3.new(r.Position.X, floatHeight, r.Position.Z)
-		local deltaY = (floatHeight + floatThickness * 0.5 + 3) - r.Position.Y
+		if state.flingOn then stopAllFling(false) end
+		actions.setFloatUpState(false)
+		actions.setFloatDownState(false)
+		if not state.floatPlatform or not state.floatPlatform.Parent then
+			state.floatPlatform = Instance.new("Part")
+			state.floatPlatform.Name, state.floatPlatform.Anchored, state.floatPlatform.CanCollide = "TRE_FLOAT_PLATFORM", true, true
+			state.floatPlatform.Transparency, state.floatPlatform.Material, state.floatPlatform.Color, state.floatPlatform.Parent = 0.25, Enum.Material.SmoothPlastic, Color3.fromRGB(35, 170, 130), workspace
+		end
+		state.floatPlatform.Size, state.floatPlatform.Position = Vector3.new(state.floatSideSize, state.floatThickness, state.floatSideSize), Vector3.new(r.Position.X, state.floatHeight, r.Position.Z)
+		local deltaY = (state.floatHeight + state.floatThickness * 0.5 + 3) - r.Position.Y
 		pcall(function() r.AssemblyLinearVelocity, r.AssemblyAngularVelocity = Vector3.zero, Vector3.zero; ch:PivotTo(ch:GetPivot() + Vector3.new(0, deltaY, 0)) end)
-		if floatClipOn then syncFloatWorld(true) end
+		if state.floatClipOn then syncFloatWorld(true) end
+		state.lastNoclipApplied = nil
 		setNoclip(shouldNoclip())
 	end
 
 	if not rescued then
-		if permTpOn and not flingOn then
-			local tr = targetRootForSpy or getTargetRoot(selectedPlayer)
+		if state.permTpOn and not state.flingOn then
+			local tr = targetRootForSpy or getTargetRoot(state.selectedPlayer)
 			if tr and r then
 				pcall(function()
 					r.AssemblyLinearVelocity, r.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
 					ch:PivotTo(getBehindTargetCFrame(tr))
 				end)
-			elseif not selectedPlayer or selectedPlayer.Parent ~= Players then
-				permTpOn = false; setPermTpVis(false)
+			elseif not state.selectedPlayer or state.selectedPlayer.Parent ~= Players then
+				state.permTpOn = false; setPermTpVis(false)
 			end
 		end
-		if flingOn and activeFlingTarget then
-			local tr = getTargetRoot(activeFlingTarget)
-			if tr and r and h and not isTargetFlungAway(activeFlingTarget, tr) then
+		if state.flingOn and state.activeFlingTarget then
+			local tr = getTargetRoot(state.activeFlingTarget)
+			if tr and r and h and not isTargetFlungAway(state.activeFlingTarget, tr) then
 				setNoclip(true); h.AutoRotate = false
-				if not flingSpinAttachment or not flingSpinAttachment.Parent then
+				if not state.flingSpinAttachment or not state.flingSpinAttachment.Parent then
 					stopFlingSpin()
-					flingSpinAttachment = Instance.new("Attachment", r)
-					flingAngularVelocity = Instance.new("AngularVelocity", r)
-					flingAngularVelocity.Attachment0, flingAngularVelocity.RelativeTo, flingAngularVelocity.MaxTorque = flingSpinAttachment, Enum.ActuatorRelativeTo.World, math.huge
+					state.flingSpinAttachment = Instance.new("Attachment", r)
+					state.flingAngularVelocity = Instance.new("AngularVelocity", r)
+					state.flingAngularVelocity.Attachment0, state.flingAngularVelocity.RelativeTo, state.flingAngularVelocity.MaxTorque = state.flingSpinAttachment, Enum.ActuatorRelativeTo.World, math.huge
 				end
-				flingAngularVelocity.AngularVelocity = Vector3.new(0, math.clamp(flingForce * 0.04, 25, 320), 0)
-				flingAngle += dt * math.clamp(flingForce * 0.08, 35, 160)
-				local pos = tr.Position + Vector3.new(math.cos(flingAngle) * 0.65, 0, math.sin(flingAngle) * 0.65)
-				r.CFrame = CFrame.new(pos) * CFrame.Angles(0, flingAngle, 0)
-				r.AssemblyLinearVelocity = Vector3.new(math.cos(flingAngle), 0.35, math.sin(flingAngle)).Unit * math.clamp(flingForce * 0.12, 60, 950)
+				state.flingAngularVelocity.AngularVelocity = Vector3.new(0, math.clamp(state.flingForce * 0.04, 25, 320), 0)
+				state.flingAngle += dt * math.clamp(state.flingForce * 0.08, 35, 160)
+				local pos = tr.Position + Vector3.new(math.cos(state.flingAngle) * 0.65, 0, math.sin(state.flingAngle) * 0.65)
+				r.CFrame = CFrame.new(pos) * CFrame.Angles(0, state.flingAngle, 0)
+				r.AssemblyLinearVelocity = Vector3.new(math.cos(state.flingAngle), 0.35, math.sin(state.flingAngle)).Unit * math.clamp(state.flingForce * 0.12, 60, 950)
 				camera = workspace.CurrentCamera
-				if camera then flingCamActive = true; pcall(function() camera.CameraType = Enum.CameraType.Scriptable; camera.CFrame = CFrame.lookAt(tr.Position + (-tr.CFrame.LookVector * 9 + Vector3.new(0, 4.2, 0)), tr.Position) end) end
-			else restoreFlingCam() end
-		elseif not flingOn then stopFlingSpin(); restoreFlingCam() end
+				if camera then
+					state.flingCamActive = true
+					pcall(function()
+						camera.CameraType = Enum.CameraType.Scriptable
+						camera.CFrame = CFrame.lookAt(tr.Position + (-tr.CFrame.LookVector * 9 + Vector3.new(0, 4.2, 0)), tr.Position)
+					end)
+				end
+			else
+				restoreFlingCam()
+			end
+		elseif not state.flingOn then
+			stopFlingSpin()
+			restoreFlingCam()
+		end
 	end
 
-	if floatOn and floatPlatform and floatPlatform.Parent and r then
-		if floatUp then floatHeight += floatSpeed * dt elseif floatDown then floatHeight -= floatSpeed * dt end
-		floatPlatform.Size, floatPlatform.Position = Vector3.new(floatSideSize, floatThickness, floatSideSize), Vector3.new(r.Position.X, floatHeight, r.Position.Z)
-		if floatClipOn then syncFloatWorld(true) end
-	elseif floatClipOn then setFloatClip(false) end
+	if state.floatOn and state.floatPlatform and state.floatPlatform.Parent and r then
+		if state.floatUp then state.floatHeight += state.floatSpeed * dt elseif state.floatDown then state.floatHeight -= state.floatSpeed * dt end
+		state.floatPlatform.Size, state.floatPlatform.Position = Vector3.new(state.floatSideSize, state.floatThickness, state.floatSideSize), Vector3.new(r.Position.X, state.floatHeight, r.Position.Z)
+		if state.floatClipOn then syncFloatWorld(true) end
+	elseif state.floatClipOn then
+		setFloatClip(false)
+	end
 
-	if not rescued and not flingOn and not permTpOn then
+	if not rescued and not state.flingOn and not state.permTpOn then
 		stepWallWalk(ch, h, r, dt)
 	end
 
@@ -1763,13 +1891,13 @@ gui.Destroying:Connect(function() cleanupHub(false) end)
 
 local dragging, dragStart, startPos
 trackConn(header.InputBegan:Connect(function(inp)
-	if not isCleanedUp and not isShattering and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1) then
+	if not state.isCleanedUp and not state.isShattering and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1) then
 		if inp.Position.X > closeButton.AbsolutePosition.X - 5 then return end
 		dragging, dragStart, startPos = true, inp.Position, frame.Position
 	end
 end))
 trackConn(UIS.InputChanged:Connect(function(inp)
-	if not isCleanedUp and not isShattering and dragging and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseMovement) then
+	if not state.isCleanedUp and not state.isShattering and dragging and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseMovement) then
 		local d = inp.Position - dragStart; frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
 	end
 end))
@@ -1777,13 +1905,13 @@ trackConn(UIS.InputEnded:Connect(function(inp) if dragging and (inp.UserInputTyp
 
 local extraDragging, extraDragStart, extraStartPos
 trackConn(extraHeader.InputBegan:Connect(function(inp)
-	if not isCleanedUp and not isShattering and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1) then
+	if not state.isCleanedUp and not state.isShattering and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1) then
 		if inp.Position.X > closeExtraBtn.AbsolutePosition.X - 5 then return end
 		extraDragging, extraDragStart, extraStartPos = true, inp.Position, extraFrame.Position
 	end
 end))
 trackConn(UIS.InputChanged:Connect(function(inp)
-	if not isCleanedUp and not isShattering and extraDragging and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseMovement) then
+	if not state.isCleanedUp and not state.isShattering and extraDragging and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseMovement) then
 		local d = inp.Position - extraDragStart; extraFrame.Position = UDim2.new(extraStartPos.X.Scale, extraStartPos.X.Offset + d.X, extraStartPos.Y.Scale, extraStartPos.Y.Offset + d.Y)
 	end
 end))
@@ -1791,7 +1919,7 @@ trackConn(UIS.InputEnded:Connect(function(inp) if extraDragging and (inp.UserInp
 
 local orbDragging, orbDragStart, orbStartPos, orbMoved, isMainMenuOpen = false, nil, nil, false, false
 local function setMenuOpen(st)
-	if isCleanedUp or isShattering then return end
+	if state.isCleanedUp or state.isShattering then return end
 	isMainMenuOpen = st and true or false
 	frame.Visible = isMainMenuOpen
 	if not isMainMenuOpen then
@@ -1799,17 +1927,17 @@ local function setMenuOpen(st)
 	end
 end
 local function toggleMainMenu()
-	if isCleanedUp or isShattering then return end
+	if state.isCleanedUp or state.isShattering then return end
 	setMenuOpen(not isMainMenuOpen)
 end
 
 trackConn(orb.InputBegan:Connect(function(inp)
-	if not isCleanedUp and not isShattering and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1) then
+	if not state.isCleanedUp and not state.isShattering and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1) then
 		orbDragging, orbMoved, orbDragStart, orbStartPos = true, false, inp.Position, orb.Position
 	end
 end))
 trackConn(UIS.InputChanged:Connect(function(inp)
-	if not isCleanedUp and not isShattering and orbDragging and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseMovement) then
+	if not state.isCleanedUp and not state.isShattering and orbDragging and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseMovement) then
 		local d = inp.Position - orbDragStart
 		if d.Magnitude >= 14 then orbMoved = true end
 		if orbMoved then
@@ -1830,20 +1958,26 @@ trackConn(orb.MouseButton1Click:Connect(function()
 end))
 
 trackConn(player.CharacterAdded:Connect(function(newCh)
-	if isCleanedUp then return end
-	wallWalkOn = false
+	if state.isCleanedUp then return end
+	state.wallWalkOn = false
+	state.lastNoclipApplied = nil
 	resetWallWalkPose()
-	restoreFloatWorld(); collisionStates, permTpOn = {}, false
-	stopAllFling(false); returnFromTp(); restoreFlingCam(); stopFloat()
+	restoreFloatWorld()
+	table.clear(collisionStates)
+	state.permTpOn = false
+	stopAllFling(false)
+	returnFromTp()
+	restoreFlingCam()
+	stopFloat()
 	task.spawn(function()
 		local nh = newCh:WaitForChildOfClass("Humanoid", 5)
-		if not isCleanedUp and nh then
+		if not state.isCleanedUp and nh then
 			bindClimbJumpListener(nh)
 		end
 	end)
 	task.wait(1)
-	if not isCleanedUp then
-		climbAnimId = resolveClimbAnimationId()
+	if not state.isCleanedUp then
+		state.climbAnimId = resolveClimbAnimationId()
 		updateNoclipButtonUI()
 		setToggle(wallWalkButton, L.WALL_WALK, false)
 		setPermTpVis(false)
@@ -1852,6 +1986,7 @@ trackConn(player.CharacterAdded:Connect(function(newCh)
 	end
 end))
 
-climbAnimId = resolveClimbAnimationId()
+state.climbAnimId = resolveClimbAnimationId()
 bindClimbJumpListener(getHumanoid())
-updateTargetLabel(); updateFlingSummary()
+updateTargetLabel()
+updateFlingSummary()
