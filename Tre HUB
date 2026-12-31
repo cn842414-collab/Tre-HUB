@@ -20,6 +20,7 @@ local LANGS = {
 		TAB_MOVE = "DI CHUYỂN", TAB_PLAYER = "NGƯỜI CHƠI",
 		EXTRA_BTN = "CHỨC NĂNG PHỤ", EXTRA_TITLE = "CHỨC NĂNG PHỤ",
 		NOCLIP = "XUYÊN TƯỜNG", NOCLIP_LOCK = "XUYÊN TƯỜNG: BẬT (KHÓA)", NOCLIP_NO_OFF = "ĐANG ĐỘ KIẾP - KO THỂ TẮT",
+		WALL_WALK = "LEO TƯỜNG",
 		FLOAT = "ĐỆM BAY", FLOAT_CLIP = "ĐỆM XUYÊN", FLOAT_NEED = "BẬT ĐỆM TRƯỚC!",
 		UP = "LÊN", DOWN = "XUỐNG",
 		FLOAT_THICK = "ĐỘ DÀY ĐỆM: ", FLOAT_SIZE = "DÀI & RỘNG ĐỆM: ",
@@ -38,6 +39,7 @@ local LANGS = {
 		TAB_MOVE = "MOVEMENT", TAB_PLAYER = "PLAYERS",
 		EXTRA_BTN = "EXTRA TOOLS", EXTRA_TITLE = "EXTRA TOOLS",
 		NOCLIP = "NOCLIP", NOCLIP_LOCK = "NOCLIP: ON (LOCKED)", NOCLIP_NO_OFF = "FLINGING - CAN'T OFF",
+		WALL_WALK = "WALL CLIMB",
 		FLOAT = "FLOAT PAD", FLOAT_CLIP = "PAD CLIP", FLOAT_NEED = "ENABLE PAD FIRST!",
 		UP = "UP", DOWN = "DOWN",
 		FLOAT_THICK = "PAD THICKNESS: ", FLOAT_SIZE = "PAD SIZE: ",
@@ -56,6 +58,7 @@ local LANGS = {
 		TAB_MOVE = "MOUVEMENT", TAB_PLAYER = "JOUEURS",
 		EXTRA_BTN = "OUTILS EXTRA", EXTRA_TITLE = "OUTILS EXTRA",
 		NOCLIP = "NOCLIP", NOCLIP_LOCK = "NOCLIP: ON (BLOQUÉ)", NOCLIP_NO_OFF = "EN COURS - IMPOSSIBLE",
+		WALL_WALK = "ESCALADE",
 		FLOAT = "PLATEFORME", FLOAT_CLIP = "TRAVERSER", FLOAT_NEED = "ACTIVEZ D'ABORD!",
 		UP = "HAUT", DOWN = "BAS",
 		FLOAT_THICK = "ÉPAISSEUR: ", FLOAT_SIZE = "TAILLE: ",
@@ -92,7 +95,7 @@ local FADE_OUT_TIME = 0.6
 local MAX_SHARDS, SHARD_LIFETIME = 70, 4.5
 local FLING_SWITCH_INTERVAL = 5.0
 
-local flingForce, noclipOn, isCleanedUp, isShattering = DEFAULT_FLING_FORCE, false, false, false
+local flingForce, noclipOn, wallWalkOn, isCleanedUp, isShattering = DEFAULT_FLING_FORCE, false, false, false, false
 local collisionStates, floatClipWorldStates, connections, rainbowGradients = {}, {}, {}, {}
 local rainbowAngle = 0
 
@@ -108,9 +111,18 @@ local permTpOn, teleporting, teleportReturnCFrame, teleportToken, savedCheckpoin
 local floatThickness, floatSideSize, floatOn, floatUp, floatDown, floatClipOn = 2, 35, false, false, false, false
 local floatPlatform, floatHeight, floatSpeed = nil, nil, DEFAULT_FLOAT_SPEED
 
+-- Trạng thái LEO TƯỜNG + Animator + Nhảy thả rơi
+local climbAttached = false
+local climbWallNormal = Vector3.new(0, 0, -1)
+local climbReleaseUntil = 0
+local climbAnimTrack = nil
+local climbAnimId = nil
+local climbJumpConn = nil
+local climbJumpReqConn = nil
+
 local pinnedButtons = {}
 local setFloatUpState, setFloatDownState, refreshAllActiveIndicators
-local toggleNoclip, toggleFloat, toggleFloatClip
+local toggleNoclip, toggleWallWalk, toggleFloat, toggleFloatClip
 local toggleSpy, triggerTeleport, triggerSavePos, triggerGoPos, toggleFling
 
 local function trackConn(c)
@@ -306,8 +318,8 @@ local function bindDigitsOnlyBox(tb, onCommit)
 end
 
 local function setToggle(btn, prefix, state)
-	btn.Text = prefix .. ": " .. (state and L.ON or L.OFF)
-	btn.BackgroundColor3 = state and Color3.fromRGB(45, 165, 100) or Color3.fromRGB(55, 65, 90)
+	btn.Text = prefix .. ": " .. (state and (L.ON .. L.ACTIVE_TAG) or L.OFF)
+	btn.BackgroundColor3 = state and Color3.fromRGB(45, 175, 105) or Color3.fromRGB(55, 65, 90)
 end
 
 local function setPinnedActiveVisual(id, isActive, baseBg)
@@ -402,7 +414,6 @@ local function createPinnedAction(id, labelText, opts)
 	makeCorner(btn, 8)
 	attachRainbow(btn, 2, 8)
 
-	-- Mặc định ĐỎ: mở khóa kéo nút nổi; bấm đổi qua XANH LÁ: khóa vị trí để bấm bật/tắt
 	local canDragFloating = true
 
 	local modeDot = Instance.new("TextButton")
@@ -639,7 +650,7 @@ local function makePage(name, canvasH, vis)
 	return p
 end
 
-local movePage = makePage("MovePage", 180, true)
+local movePage = makePage("MovePage", 215, true)
 local playerPage = makePage("PlayerPage", 230, false)
 
 local function setActiveTab(isMove)
@@ -667,10 +678,11 @@ makeCorner(orb, 999)
 attachRainbow(orb, 2.5)
 
 local noclipButton = makeBtn(movePage, L.NOCLIP .. ": " .. L.OFF, UDim2.fromOffset(229, 28), UDim2.fromOffset(10, 6), nil, 14, 11, true)
-local floatButton = makeBtn(movePage, L.FLOAT .. ": " .. L.OFF, UDim2.fromOffset(229, 28), UDim2.fromOffset(10, 40), nil, 14, 11, true)
-local speedBox = makeTextBox(movePage, L.SPEED .. " (" .. DEFAULT_WALK_SPEED .. ")", UDim2.fromOffset(112, 28), UDim2.fromOffset(10, 74), 14, 11)
-local jumpBox = makeTextBox(movePage, L.JUMP .. " (" .. DEFAULT_JUMP_POWER .. ")", UDim2.fromOffset(111, 28), UDim2.fromOffset(128, 74), 14, 11)
-local openExtraFromMove = makeBtn(movePage, L.EXTRA_BTN, UDim2.fromOffset(229, 28), UDim2.fromOffset(10, 108), Color3.fromRGB(45, 110, 145), 14, 11, true)
+local wallWalkButton = makeBtn(movePage, L.WALL_WALK .. ": " .. L.OFF, UDim2.fromOffset(229, 28), UDim2.fromOffset(10, 38), nil, 14, 11, true)
+local floatButton = makeBtn(movePage, L.FLOAT .. ": " .. L.OFF, UDim2.fromOffset(229, 28), UDim2.fromOffset(10, 70), nil, 14, 11, true)
+local speedBox = makeTextBox(movePage, L.SPEED .. " (" .. DEFAULT_WALK_SPEED .. ")", UDim2.fromOffset(112, 28), UDim2.fromOffset(10, 102), 14, 11)
+local jumpBox = makeTextBox(movePage, L.JUMP .. " (" .. DEFAULT_JUMP_POWER .. ")", UDim2.fromOffset(111, 28), UDim2.fromOffset(128, 102), 14, 11)
+local openExtraFromMove = makeBtn(movePage, L.EXTRA_BTN, UDim2.fromOffset(229, 28), UDim2.fromOffset(10, 134), Color3.fromRGB(45, 110, 145), 14, 11, true)
 trackConn(openExtraFromMove.MouseButton1Click:Connect(function() extraFrame.Visible = not extraFrame.Visible end))
 
 bindDigitsOnlyBox(speedBox, function(digits)
@@ -737,6 +749,356 @@ local function updateFloatSlidersVis(vis)
 	floatSizeSlider.SetVisible(vis)
 	extraScroll.CanvasSize = UDim2.new(0, 0, 0, vis and 228 or 144)
 end
+
+-- Hệ thống LEO TƯỜNG chuẩn:
+-- 1. Khoảng cách an toàn 1.3 ~ 1.6 studs (mục tiêu 1.45 studs)
+-- 2. Chỉ bật/đẩy tách tường khi đang thực sự bám tường (climbAttached == true) và ấn nhảy -> không bật lùi khi đang không leo
+-- 3. Di chuyển trái/phải chậm hơn lên/xuống 20% (ngang = 0.8 * dọc)
+local CLIMB_SAFE_MIN = 1.3
+local CLIMB_SAFE_MAX = 1.6
+local CLIMB_SAFE_TARGET = 1.45
+local SIDEWAYS_SPEED_MULT = 0.8
+
+local function resolveClimbAnimationId()
+	local ch = player.Character
+	if ch then
+		local climbAnim = ch:FindFirstChild("ClimbAnim", true)
+		if climbAnim and climbAnim:IsA("Animation") and type(climbAnim.AnimationId) == "string" and climbAnim.AnimationId ~= "" then
+			return climbAnim.AnimationId
+		end
+		local animateScript = ch:FindFirstChild("Animate")
+		if animateScript then
+			local climbFolder = animateScript:FindFirstChild("climb")
+			if climbFolder then
+				local firstAnim = climbFolder:FindFirstChildWhichIsA("Animation", true)
+				if firstAnim and type(firstAnim.AnimationId) == "string" and firstAnim.AnimationId ~= "" then
+					return firstAnim.AnimationId
+				end
+			end
+		end
+	end
+	return "rbxassetid://507765644"
+end
+
+local function stopClimbAnimTrack()
+	if climbAnimTrack then
+		pcall(function()
+			climbAnimTrack:Stop(0.1)
+			climbAnimTrack:Destroy()
+		end)
+		climbAnimTrack = nil
+	end
+end
+
+local function triggerClimbJumpDrop()
+	-- Chỉ tách khỏi tường khi đang thực sự bám tường; nếu không bám thì không can thiệp vận tốc
+	if not climbAttached then return end
+	climbAttached = false
+	climbReleaseUntil = os.clock() + 0.5
+	stopClimbAnimTrack()
+
+	local h, r = getHumanoid(), getRoot()
+	pcall(function()
+		if r then
+			local jumpBoost = 28
+			if h then
+				if h.UseJumpPower and h.JumpPower > 0 then
+					jumpBoost = math.clamp(h.JumpPower * 0.58, 24, 72)
+				elseif not h.UseJumpPower and h.JumpHeight > 0 then
+					jumpBoost = math.clamp(math.sqrt(2 * workspace.Gravity * h.JumpHeight) * 0.85, 22, 72)
+				end
+			end
+			r.CFrame = r.CFrame + climbWallNormal * 0.45
+			r.AssemblyLinearVelocity = climbWallNormal * 14 + Vector3.new(0, jumpBoost, 0)
+			r.AssemblyAngularVelocity = Vector3.zero
+		end
+		if h then
+			h.PlatformStand = false
+			h.AutoRotate = true
+			h:ChangeState(Enum.HumanoidStateType.Jumping)
+		end
+	end)
+end
+
+local function bindClimbJumpListener(h)
+	if climbJumpConn then
+		climbJumpConn:Disconnect()
+		climbJumpConn = nil
+	end
+	if climbJumpReqConn then
+		climbJumpReqConn:Disconnect()
+		climbJumpReqConn = nil
+	end
+	climbJumpReqConn = trackConn(UIS.JumpRequest:Connect(function()
+		if wallWalkOn and climbAttached then
+			triggerClimbJumpDrop()
+		end
+	end))
+	if not h then return end
+	climbJumpConn = trackConn(h.StateChanged:Connect(function(_, newState)
+		if wallWalkOn and climbAttached and (newState == Enum.HumanoidStateType.Jumping or newState == Enum.HumanoidStateType.Freefall) then
+			if h.Jump then
+				triggerClimbJumpDrop()
+			end
+		end
+	end))
+end
+
+local function ensureClimbAnim(h, isMoving, dirSignY)
+	if not h then return end
+	local targetId = resolveClimbAnimationId()
+	if climbAnimTrack and climbAnimId ~= targetId then
+		stopClimbAnimTrack()
+	end
+	climbAnimId = targetId
+
+	if not climbAnimTrack then
+		local animObj = h:FindFirstChildOfClass("Animator")
+		if animObj then
+			local anim = Instance.new("Animation")
+			anim.AnimationId = climbAnimId
+			local ok, tr = pcall(function() return animObj:LoadAnimation(anim) end)
+			if ok and tr then
+				tr.Priority = Enum.AnimationPriority.Action
+				tr.Looped = true
+				tr:Play(0.1)
+				climbAnimTrack = tr
+			end
+		end
+	end
+
+	if climbAnimTrack then
+		pcall(function()
+			if isMoving then
+				if not climbAnimTrack.IsPlaying then
+					climbAnimTrack:Play(0.08)
+				end
+				local spd = (dirSignY and dirSignY < -0.15) and -1.15 or 1.25
+				climbAnimTrack:AdjustSpeed(spd)
+			else
+				if not climbAnimTrack.IsPlaying then
+					climbAnimTrack:Play(0.05)
+				end
+				climbAnimTrack:AdjustSpeed(0)
+			end
+		end)
+	end
+end
+
+local function resetWallWalkPose()
+	climbAttached = false
+	stopClimbAnimTrack()
+	local h = getHumanoid()
+	if h then
+		pcall(function()
+			h.AutoRotate = true
+			h.PlatformStand = false
+		end)
+	end
+end
+
+local function isValidSolidWall(inst, ownChar)
+	if not inst or not inst:IsA("BasePart") then return false end
+	if ownChar and inst:IsDescendantOf(ownChar) then return false end
+	if floatPlatform and inst == floatPlatform then return false end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr.Character and inst:IsDescendantOf(plr.Character) then
+			return false
+		end
+	end
+	if not inst.CanCollide then return false end
+	if inst.Transparency >= 0.98 then return false end
+	return true
+end
+
+local function raycastSolidWall(origin, dirUnit, maxDist, ownChar)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local excl = {}
+	if ownChar then table.insert(excl, ownChar) end
+	if floatPlatform then table.insert(excl, floatPlatform) end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr.Character then table.insert(excl, plr.Character) end
+	end
+	params.FilterDescendantsInstances = excl
+
+	local curOrigin = origin
+	local remaining = maxDist
+	for _ = 1, 5 do
+		if remaining <= 0.05 then break end
+		local hit = workspace:Raycast(curOrigin, dirUnit * remaining, params)
+		if not hit then return nil end
+		if isValidSolidWall(hit.Instance, ownChar) and math.abs(hit.Normal.Y) < 0.5 then
+			local n = Vector3.new(hit.Normal.X, 0, hit.Normal.Z)
+			if n.Magnitude > 0.01 then
+				return n.Unit, hit.Distance + (curOrigin - origin).Magnitude
+			end
+		end
+		table.insert(excl, hit.Instance)
+		params.FilterDescendantsInstances = excl
+		curOrigin = hit.Position + dirUnit * 0.04
+		remaining = maxDist - (curOrigin - origin).Magnitude
+	end
+	return nil, nil
+end
+
+local function findWallForClimb(ch, h, r)
+	local moveDir = h.MoveDirection
+	local flatMove = Vector3.new(moveDir.X, 0, moveDir.Z)
+	local candidates = {}
+
+	if flatMove.Magnitude > 0.08 then
+		table.insert(candidates, flatMove.Unit)
+	end
+	if climbAttached then
+		table.insert(candidates, -climbWallNormal)
+	end
+	table.insert(candidates, r.CFrame.LookVector)
+	table.insert(candidates, -r.CFrame.LookVector)
+	table.insert(candidates, r.CFrame.RightVector)
+	table.insert(candidates, -r.CFrame.RightVector)
+
+	local maxDist = climbAttached and 2.6 or 1.85
+	for _, dir in ipairs(candidates) do
+		local f = Vector3.new(dir.X, 0, dir.Z)
+		if f.Magnitude > 0.01 then
+			f = f.Unit
+			local n1, d1 = raycastSolidWall(r.Position, f, maxDist, ch)
+			if n1 then
+				return n1, d1
+			end
+			local n2, d2 = raycastSolidWall(r.Position - Vector3.new(0, 1.35, 0), f, maxDist, ch)
+			if n2 then
+				return n2, d2
+			end
+		end
+	end
+	return nil, nil
+end
+
+local function stepWallWalk(ch, h, r, dt)
+	if not wallWalkOn or flingOn or permTpOn or not ch or not h or not r then
+		if climbAttached then resetWallWalkPose() end
+		return
+	end
+
+	if climbAttached and h.Jump then
+		triggerClimbJumpDrop()
+		return
+	end
+
+	if os.clock() < climbReleaseUntil then
+		if climbAttached then resetWallWalkPose() end
+		return
+	end
+
+	local wallN, dist = findWallForClimb(ch, h, r)
+	if not wallN then
+		if climbAttached then
+			resetWallWalkPose()
+		end
+		return
+	end
+
+	if not climbAttached then
+		climbAttached = true
+		bindClimbJumpListener(h)
+	end
+	climbWallNormal = wallN
+
+	local moveDir = h.MoveDirection
+	local flatMove = Vector3.new(moveDir.X, 0, moveDir.Z)
+	local isMoving = flatMove.Magnitude > 0.08
+	local baseSpeed = (customWalkSpeed ~= nil and customWalkSpeed > 0) and customWalkSpeed or ((h.WalkSpeed > 0) and h.WalkSpeed or DEFAULT_WALK_SPEED)
+	local sideSpeed = baseSpeed * SIDEWAYS_SPEED_MULT
+	local vertBaseSpeed = math.max(baseSpeed * 0.9, 14)
+
+	local vel = Vector3.zero
+	local verticalIntent = 0
+
+	if isMoving then
+		flatMove = flatMove.Unit
+		local cam = workspace.CurrentCamera
+		local camLook = cam and Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z) or (-wallN)
+		if camLook.Magnitude < 0.01 then camLook = -wallN else camLook = camLook.Unit end
+
+		-- Di chuyển trái/phải dọc mặt tường chậm hơn lên/xuống 20%
+		local horizMove = flatMove - wallN * flatMove:Dot(wallN)
+		local horizVel = Vector3.zero
+		if horizMove.Magnitude > 0.05 then
+			horizVel = horizMove.Unit * sideSpeed
+		end
+
+		local towardWall = -flatMove:Dot(wallN)
+		local camFacingWall = camLook:Dot(-wallN)
+		if camFacingWall > 0.35 then
+			verticalIntent = math.clamp(towardWall * 1.4, -1, 1)
+		else
+			local alongCam = flatMove:Dot(camLook)
+			verticalIntent = math.clamp((towardWall * 0.7) + (alongCam * 0.7), -1, 1)
+		end
+
+		local vertVel = verticalIntent * vertBaseSpeed
+
+		-- Giữ khoảng cách an toàn 1.3 ~ 1.6 studs
+		local radialVel = Vector3.zero
+		if dist then
+			if dist > CLIMB_SAFE_MAX then
+				radialVel = -wallN * math.clamp((dist - CLIMB_SAFE_TARGET) * 10, 0, 10)
+			elseif dist < CLIMB_SAFE_MIN then
+				radialVel = wallN * math.clamp((CLIMB_SAFE_TARGET - dist) * 10, 0, 10)
+			end
+		end
+
+		vel = horizVel + Vector3.new(0, vertVel, 0) + radialVel
+	else
+		-- Bỏ nút di chuyển: đứng bám im trong khoảng an toàn 1.3 ~ 1.6 studs
+		if dist then
+			if dist > CLIMB_SAFE_MAX then
+				vel = -wallN * math.clamp((dist - CLIMB_SAFE_TARGET) * 8, 0, 6)
+			elseif dist < CLIMB_SAFE_MIN then
+				vel = wallN * math.clamp((CLIMB_SAFE_TARGET - dist) * 8, 0, 6)
+			else
+				vel = Vector3.zero
+			end
+		else
+			vel = Vector3.zero
+		end
+	end
+
+	local faceDir = -wallN
+	local currentFlatLook = Vector3.new(r.CFrame.LookVector.X, 0, r.CFrame.LookVector.Z)
+	if currentFlatLook.Magnitude < 0.01 then currentFlatLook = faceDir else currentFlatLook = currentFlatLook.Unit end
+	local blendedLook = currentFlatLook:Lerp(faceDir, math.clamp(dt * 12, 0.2, 0.85))
+	if blendedLook.Magnitude > 0.01 then blendedLook = blendedLook.Unit else blendedLook = faceDir end
+
+	ensureClimbAnim(h, isMoving, verticalIntent)
+
+	pcall(function()
+		h.AutoRotate = false
+		h.PlatformStand = false
+		if h:GetState() == Enum.HumanoidStateType.Freefall or h:GetState() == Enum.HumanoidStateType.FallingDown then
+			h:ChangeState(Enum.HumanoidStateType.Climbing)
+		end
+		r.CFrame = CFrame.lookAt(r.Position, r.Position + blendedLook)
+		r.AssemblyLinearVelocity = vel
+		r.AssemblyAngularVelocity = Vector3.zero
+	end)
+end
+
+toggleWallWalk = function()
+	wallWalkOn = not wallWalkOn
+	if not wallWalkOn then
+		resetWallWalkPose()
+	else
+		climbAnimId = resolveClimbAnimationId()
+		climbReleaseUntil = 0
+		bindClimbJumpListener(getHumanoid())
+	end
+	setToggle(wallWalkButton, L.WALL_WALK, wallWalkOn)
+	setPinnedActiveVisual("WALL_WALK", wallWalkOn)
+end
+trackConn(wallWalkButton.MouseButton1Click:Connect(toggleWallWalk))
 
 local function shouldNoclip() return noclipOn or flingOn or permTpOn end
 local function setNoclip(en)
@@ -918,6 +1280,8 @@ playerPage.CanvasSize = UDim2.new(0, 0, 0, 202)
 
 refreshAllActiveIndicators = function()
 	updateNoclipButtonUI()
+	setToggle(wallWalkButton, L.WALL_WALK, wallWalkOn)
+	setPinnedActiveVisual("WALL_WALK", wallWalkOn)
 	setPinnedActiveVisual("FLOAT", floatOn)
 	setPinnedActiveVisual("FLOAT_CLIP", floatClipOn)
 	setPinnedActiveVisual("UP", floatUp, Color3.fromRGB(35, 120, 85))
@@ -930,6 +1294,10 @@ end
 attachPlusBadge(noclipButton, "NOCLIP", L.NOCLIP, {
 	w = 114, h = 34, pos = UDim2.fromScale(0.5, 0.36),
 	onClick = function() toggleNoclip() end,
+})
+attachPlusBadge(wallWalkButton, "WALL_WALK", L.WALL_WALK, {
+	w = 114, h = 34, pos = UDim2.fromScale(0.5, 0.39),
+	onClick = function() toggleWallWalk() end,
 })
 attachPlusBadge(floatButton, "FLOAT", L.FLOAT, {
 	w = 112, h = 34, pos = UDim2.fromScale(0.5, 0.42),
@@ -1259,6 +1627,8 @@ trackConn(flingToggleBtn.MouseButton1Click:Connect(toggleFling))
 local function cleanupHub(destGui)
 	if isCleanedUp then return end
 	isCleanedUp = true
+	wallWalkOn = false
+	resetWallWalkPose()
 	clearPinnedButtons()
 	permTpOn = false; returnFromTp()
 	flingToken += 1; flingOn = false; activeFlingTarget, flingReturnCFrame = nil, nil; stopFlingSpin(); restoreFlingCam()
@@ -1314,7 +1684,7 @@ trackConn(RunService.Heartbeat:Connect(function(dt)
 	applyMoveStats()
 	rainbowAngle = (rainbowAngle + dt * 135) % 360
 	for _, g in ipairs(rainbowGradients) do if g and g.Parent then g.Rotation = rainbowAngle end end
-	local ch, r = player.Character, getRoot()
+	local ch, h, r = player.Character, getHumanoid(), getRoot()
 
 	local underFloatThreshold = floatOn and floatHeight and (floatHeight + floatThickness * 0.5 - 0.1) or nil
 	local targetRootForSpy = permTpOn and getTargetRoot(selectedPlayer) or nil
@@ -1353,7 +1723,7 @@ trackConn(RunService.Heartbeat:Connect(function(dt)
 			end
 		end
 		if flingOn and activeFlingTarget then
-			local tr = getTargetRoot(activeFlingTarget); local h = getHumanoid()
+			local tr = getTargetRoot(activeFlingTarget)
 			if tr and r and h and not isTargetFlungAway(activeFlingTarget, tr) then
 				setNoclip(true); h.AutoRotate = false
 				if not flingSpinAttachment or not flingSpinAttachment.Parent then
@@ -1378,6 +1748,11 @@ trackConn(RunService.Heartbeat:Connect(function(dt)
 		floatPlatform.Size, floatPlatform.Position = Vector3.new(floatSideSize, floatThickness, floatSideSize), Vector3.new(r.Position.X, floatHeight, r.Position.Z)
 		if floatClipOn then syncFloatWorld(true) end
 	elseif floatClipOn then setFloatClip(false) end
+
+	if not rescued and not flingOn and not permTpOn then
+		stepWallWalk(ch, h, r, dt)
+	end
+
 	setNoclip(shouldNoclip())
 end))
 
@@ -1454,17 +1829,29 @@ trackConn(orb.MouseButton1Click:Connect(function()
 	end
 end))
 
-trackConn(player.CharacterAdded:Connect(function()
+trackConn(player.CharacterAdded:Connect(function(newCh)
 	if isCleanedUp then return end
+	wallWalkOn = false
+	resetWallWalkPose()
 	restoreFloatWorld(); collisionStates, permTpOn = {}, false
 	stopAllFling(false); returnFromTp(); restoreFlingCam(); stopFloat()
+	task.spawn(function()
+		local nh = newCh:WaitForChildOfClass("Humanoid", 5)
+		if not isCleanedUp and nh then
+			bindClimbJumpListener(nh)
+		end
+	end)
 	task.wait(1)
 	if not isCleanedUp then
+		climbAnimId = resolveClimbAnimationId()
 		updateNoclipButtonUI()
+		setToggle(wallWalkButton, L.WALL_WALK, false)
 		setPermTpVis(false)
 		setNoclip(shouldNoclip())
 		applyMoveStats()
 	end
 end))
 
+climbAnimId = resolveClimbAnimationId()
+bindClimbJumpListener(getHumanoid())
 updateTargetLabel(); updateFlingSummary()
