@@ -21,6 +21,8 @@ local LANGS = {
 		EXTRA_BTN = "CHỨC NĂNG PHỤ", EXTRA_TITLE = "CHỨC NĂNG PHỤ",
 		NOCLIP = "XUYÊN TƯỜNG", NOCLIP_LOCK = "XUYÊN TƯỜNG: BẬT (KHÓA)", NOCLIP_NO_OFF = "ĐANG ĐỘ KIẾP - KO THỂ TẮT",
 		WALL_WALK = "LEO TƯỜNG",
+		ESP = "ESP NGƯỜI CHƠI",
+		ANTI_FLING = "CHỐNG FLING",
 		FLOAT = "ĐỆM BAY", FLOAT_CLIP = "ĐỆM XUYÊN", FLOAT_NEED = "BẬT ĐỆM TRƯỚC!",
 		UP = "LÊN", DOWN = "XUỐNG",
 		FLOAT_THICK = "ĐỘ DÀY ĐỆM: ", FLOAT_SIZE = "DÀI & RỘNG ĐỆM: ",
@@ -40,6 +42,8 @@ local LANGS = {
 		EXTRA_BTN = "EXTRA TOOLS", EXTRA_TITLE = "EXTRA TOOLS",
 		NOCLIP = "NOCLIP", NOCLIP_LOCK = "NOCLIP: ON (LOCKED)", NOCLIP_NO_OFF = "FLINGING - CAN'T OFF",
 		WALL_WALK = "WALL CLIMB",
+		ESP = "PLAYER ESP",
+		ANTI_FLING = "ANTI FLING",
 		FLOAT = "FLOAT PAD", FLOAT_CLIP = "PAD CLIP", FLOAT_NEED = "ENABLE PAD FIRST!",
 		UP = "UP", DOWN = "DOWN",
 		FLOAT_THICK = "PAD THICKNESS: ", FLOAT_SIZE = "PAD SIZE: ",
@@ -59,6 +63,8 @@ local LANGS = {
 		EXTRA_BTN = "OUTILS EXTRA", EXTRA_TITLE = "OUTILS EXTRA",
 		NOCLIP = "NOCLIP", NOCLIP_LOCK = "NOCLIP: ON (BLOQUÉ)", NOCLIP_NO_OFF = "EN COURS - IMPOSSIBLE",
 		WALL_WALK = "ESCALADE",
+		ESP = "ESP JOUEURS",
+		ANTI_FLING = "ANTI FLING",
 		FLOAT = "PLATEFORME", FLOAT_CLIP = "TRAVERSER", FLOAT_NEED = "ACTIVEZ D'ABORD!",
 		UP = "HAUT", DOWN = "BAS",
 		FLOAT_THICK = "ÉPAISSEUR: ", FLOAT_SIZE = "TAILLE: ",
@@ -107,6 +113,11 @@ local state = {
 	flingForce = DEFAULT_FLING_FORCE,
 	noclipOn = false,
 	wallWalkOn = false,
+	espOn = false,
+	antiFlingOn = false,
+	antiFlingSafeCFrame = nil,
+	antiFlingPrevLinSpeed = 0,
+	antiFlingRecoverUntil = 0,
 	isCleanedUp = false,
 	isShattering = false,
 	rainbowAngle = 0,
@@ -152,7 +163,7 @@ local state = {
 	lastNoclipApplied = nil,
 }
 
-local collisionStates, floatClipWorldStates, connections, rainbowGradients, pinnedButtons = {}, {}, {}, {}, {}
+local collisionStates, floatClipWorldStates, connections, rainbowGradients, pinnedButtons, espEntries = {}, {}, {}, {}, {}, {}
 
 local function trackConn(c)
 	if c then
@@ -502,7 +513,11 @@ local actions = {}
 local function refreshAllActiveIndicators()
 	if actions.updateNoclipButtonUI then actions.updateNoclipButtonUI() end
 	if actions.wallWalkButton then setToggle(actions.wallWalkButton, L.WALL_WALK, state.wallWalkOn) end
+	if actions.espButton then setToggle(actions.espButton, L.ESP, state.espOn) end
+	if actions.antiFlingButton then setToggle(actions.antiFlingButton, L.ANTI_FLING, state.antiFlingOn) end
 	setPinnedActiveVisual("WALL_WALK", state.wallWalkOn)
+	setPinnedActiveVisual("ESP", state.espOn)
+	setPinnedActiveVisual("ANTI_FLING", state.antiFlingOn)
 	setPinnedActiveVisual("FLOAT", state.floatOn)
 	setPinnedActiveVisual("FLOAT_CLIP", state.floatClipOn)
 	setPinnedActiveVisual("UP", state.floatUp, Color3.fromRGB(35, 120, 85))
@@ -764,7 +779,7 @@ local function makePage(name, canvasH, vis)
 	return p
 end
 
-local movePage = makePage("MovePage", 215, true)
+local movePage = makePage("MovePage", 265, true)
 local playerPage = makePage("PlayerPage", 230, false)
 
 local function setActiveTab(isMove)
@@ -791,14 +806,20 @@ orb.Parent = gui
 makeCorner(orb, 999)
 attachRainbow(orb, 2.5)
 
-local noclipButton = makeBtn(movePage, L.NOCLIP .. ": " .. L.OFF, UDim2.fromOffset(229, 28), UDim2.fromOffset(10, 6), nil, 14, 11, true)
-local wallWalkButton = makeBtn(movePage, L.WALL_WALK .. ": " .. L.OFF, UDim2.fromOffset(229, 28), UDim2.fromOffset(10, 38), nil, 14, 11, true)
+local noclipButton = makeBtn(movePage, L.NOCLIP .. ": " .. L.OFF, UDim2.fromOffset(229, 25), UDim2.fromOffset(10, 4), nil, 14, 11, true)
+local wallWalkButton = makeBtn(movePage, L.WALL_WALK .. ": " .. L.OFF, UDim2.fromOffset(229, 25), UDim2.fromOffset(10, 32), nil, 14, 11, true)
 actions.wallWalkButton = wallWalkButton
 
-local floatButton = makeBtn(movePage, L.FLOAT .. ": " .. L.OFF, UDim2.fromOffset(229, 28), UDim2.fromOffset(10, 70), nil, 14, 11, true)
-local speedBox = makeTextBox(movePage, L.SPEED .. " (" .. DEFAULT_WALK_SPEED .. ")", UDim2.fromOffset(112, 28), UDim2.fromOffset(10, 102), 14, 11)
-local jumpBox = makeTextBox(movePage, L.JUMP .. " (" .. DEFAULT_JUMP_POWER .. ")", UDim2.fromOffset(111, 28), UDim2.fromOffset(128, 102), 14, 11)
-local openExtraFromMove = makeBtn(movePage, L.EXTRA_BTN, UDim2.fromOffset(229, 28), UDim2.fromOffset(10, 134), Color3.fromRGB(45, 110, 145), 14, 11, true)
+local espButton = makeBtn(movePage, L.ESP .. ": " .. L.OFF, UDim2.fromOffset(229, 25), UDim2.fromOffset(10, 60), nil, 14, 11, true)
+actions.espButton = espButton
+
+local antiFlingButton = makeBtn(movePage, L.ANTI_FLING .. ": " .. L.OFF, UDim2.fromOffset(229, 25), UDim2.fromOffset(10, 88), nil, 14, 11, true)
+actions.antiFlingButton = antiFlingButton
+
+local floatButton = makeBtn(movePage, L.FLOAT .. ": " .. L.OFF, UDim2.fromOffset(229, 25), UDim2.fromOffset(10, 116), nil, 14, 11, true)
+local speedBox = makeTextBox(movePage, L.SPEED .. " (" .. DEFAULT_WALK_SPEED .. ")", UDim2.fromOffset(112, 25), UDim2.fromOffset(10, 144), 14, 11)
+local jumpBox = makeTextBox(movePage, L.JUMP .. " (" .. DEFAULT_JUMP_POWER .. ")", UDim2.fromOffset(111, 25), UDim2.fromOffset(128, 144), 14, 11)
+local openExtraFromMove = makeBtn(movePage, L.EXTRA_BTN, UDim2.fromOffset(229, 25), UDim2.fromOffset(10, 172), Color3.fromRGB(45, 110, 145), 14, 11, true)
 trackConn(openExtraFromMove.MouseButton1Click:Connect(function() extraFrame.Visible = not extraFrame.Visible end))
 
 bindDigitsOnlyBox(speedBox, function(digits)
@@ -828,6 +849,242 @@ bindDigitsOnlyBox(jumpBox, function(digits)
 		setJump(val)
 	end
 end)
+
+-- ==================== ESP SYSTEM ====================
+local function removePlayerEsp(targetPlayer)
+	local entry = espEntries[targetPlayer]
+	if not entry then return end
+	espEntries[targetPlayer] = nil
+	if entry.Highlight and entry.Highlight.Parent then
+		pcall(function() entry.Highlight:Destroy() end)
+	end
+	if entry.Billboard and entry.Billboard.Parent then
+		pcall(function() entry.Billboard:Destroy() end)
+	end
+end
+
+local function clearAllEsp()
+	for targetPlayer in pairs(espEntries) do
+		removePlayerEsp(targetPlayer)
+	end
+end
+
+local function ensurePlayerEsp(targetPlayer, char)
+	if not state.espOn or targetPlayer == player then return end
+	if not char or not char.Parent then return end
+	local head = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+	if not head then return end
+
+	local existing = espEntries[targetPlayer]
+	if existing and existing.Char == char and existing.Highlight and existing.Highlight.Parent and existing.Billboard and existing.Billboard.Parent then
+		return existing
+	end
+	removePlayerEsp(targetPlayer)
+
+	local hl = Instance.new("Highlight")
+	hl.Name = "TRE_ESP_HIGHLIGHT"
+	hl.Adornee = char
+	hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	hl.FillColor = Color3.fromRGB(255, 75, 75)
+	hl.FillTransparency = 0.65
+	hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+	hl.OutlineTransparency = 0.1
+	hl.Parent = gui
+
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "TRE_ESP_TAG"
+	bb.Adornee = head
+	bb.AlwaysOnTop = true
+	bb.Size = UDim2.fromOffset(170, 34)
+	bb.StudsOffset = Vector3.new(0, 2.3, 0)
+	bb.Parent = gui
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Name = "InfoLabel"
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.BackgroundTransparency = 1
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 11
+	lbl.TextColor3 = Color3.new(1, 1, 1)
+	lbl.TextStrokeTransparency = 0.2
+	lbl.TextStrokeColor3 = Color3.fromRGB(15, 15, 20)
+	lbl.TextWrapped = true
+	lbl.Parent = bb
+
+	local entry = {
+		Char = char,
+		Highlight = hl,
+		Billboard = bb,
+		Label = lbl,
+	}
+	espEntries[targetPlayer] = entry
+	return entry
+end
+
+local function stepEsp()
+	if not state.espOn or state.isCleanedUp then
+		if next(espEntries) ~= nil then clearAllEsp() end
+		return
+	end
+	local myRoot = getRoot()
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= player and p.Character and p.Character.Parent then
+			local entry = ensurePlayerEsp(p, p.Character)
+			if entry and entry.Label and entry.Label.Parent then
+				local hum = p.Character:FindFirstChildOfClass("Humanoid")
+				local root = p.Character:FindFirstChild("HumanoidRootPart") or p.Character:FindFirstChild("Head")
+				local hpText = (hum and hum.MaxHealth > 0) and (" | HP: " .. math.clamp(math.floor(hum.Health + 0.5), 0, math.floor(hum.MaxHealth))) or ""
+				local distText = ""
+				if myRoot and root then
+					distText = " | " .. math.floor((root.Position - myRoot.Position).Magnitude + 0.5) .. "m"
+				end
+				entry.Label.Text = p.DisplayName .. " (@" .. p.Name .. ")" .. hpText .. distText
+			end
+		else
+			removePlayerEsp(p)
+		end
+	end
+end
+
+function actions.toggleEsp()
+	state.espOn = not state.espOn
+	if state.espOn then
+		stepEsp()
+	else
+		clearAllEsp()
+	end
+	setToggle(espButton, L.ESP, state.espOn)
+	setPinnedActiveVisual("ESP", state.espOn)
+end
+trackConn(espButton.MouseButton1Click:Connect(actions.toggleEsp))
+
+trackConn(Players.PlayerRemoving:Connect(function(remPlr)
+	removePlayerEsp(remPlr)
+	if state.selectedPlayer == remPlr then
+		state.selectedPlayer = nil
+		updateTargetLabel()
+	end
+	if state.selectedFlingPlayers[remPlr] then
+		state.selectedFlingPlayers[remPlr] = nil
+		updateFlingSummary()
+	end
+end))
+-- ====================================================
+
+-- ==================== ANTI FLING SYSTEM ====================
+local function hasCreatorInHumanoid(h)
+	if not h then return false end
+	return h:FindFirstChild("creator") ~= nil
+end
+
+local function clearFlingForcesOnCharacter(ch, h, r)
+	pcall(function()
+		if ch then
+			for _, obj in ipairs(ch:GetDescendants()) do
+				if obj:IsA("BodyMover") or obj:IsA("LinearVelocity") or obj:IsA("AngularVelocity") or obj:IsA("VectorForce") or obj:IsA("BodyForce") or obj:IsA("BodyThrust") or obj:IsA("RocketPropulsion") then
+					if obj.Name ~= "TRE_SPIN_AV" then
+						obj:Destroy()
+					end
+				end
+			end
+		end
+		if h then
+			local creatorObj = h:FindFirstChild("creator")
+			if creatorObj then
+				creatorObj:Destroy()
+			end
+			h.PlatformStand = false
+			h.Sit = false
+			h.AutoRotate = true
+			local st = h:GetState()
+			if st == Enum.HumanoidStateType.Physics
+				or st == Enum.HumanoidStateType.FallingDown
+				or st == Enum.HumanoidStateType.Ragdoll then
+				h:ChangeState(Enum.HumanoidStateType.GettingUp)
+			end
+		end
+		if r then
+			r.AssemblyLinearVelocity = Vector3.zero
+			r.AssemblyAngularVelocity = Vector3.zero
+		end
+		if ch then
+			for _, p in ipairs(ch:GetDescendants()) do
+				if p:IsA("BasePart") then
+					p.AssemblyLinearVelocity = Vector3.zero
+					p.AssemblyAngularVelocity = Vector3.zero
+				end
+			end
+		end
+	end)
+end
+
+local function neutralizeFlingToSafeSpot(ch, h, r)
+	clearFlingForcesOnCharacter(ch, h, r)
+	local targetCf = state.antiFlingSafeCFrame or (ch and ch:GetPivot())
+	if targetCf and ch and ch.Parent then
+		pcall(function()
+			ch:PivotTo(targetCf)
+		end)
+		clearFlingForcesOnCharacter(ch, h, r)
+	end
+	state.antiFlingPrevLinSpeed = 0
+	state.antiFlingRecoverUntil = os.clock() + 0.45
+end
+
+local function stepAntiFling(ch, h, r)
+	if not state.antiFlingOn or state.isCleanedUp or not ch or not h or not r then
+		return
+	end
+	-- Không tự chặn chính mình khi đang chủ động Fling người khác
+	if state.flingOn then
+		if r then
+			state.antiFlingPrevLinSpeed = r.AssemblyLinearVelocity.Magnitude
+		end
+		return
+	end
+
+	local hasCreator = hasCreatorInHumanoid(h)
+	local linSpeed = r.AssemblyLinearVelocity.Magnitude
+	local angSpeed = r.AssemblyAngularVelocity.Magnitude
+	local expectedSpeed = (state.customWalkSpeed ~= nil and state.customWalkSpeed > 0) and state.customWalkSpeed or ((h.WalkSpeed > 0) and h.WalkSpeed or DEFAULT_WALK_SPEED)
+	local jumpThreshold = math.max(expectedSpeed * 2.4 + 45, 75)
+	local suddenSpeedSpike = (linSpeed >= jumpThreshold) and ((linSpeed - state.antiFlingPrevLinSpeed) >= 40 or linSpeed >= 135)
+	local suddenSpinSpike = angSpeed >= 35
+
+	if hasCreator or suddenSpeedSpike or suddenSpinSpike then
+		neutralizeFlingToSafeSpot(ch, h, r)
+		return
+	end
+
+	if os.clock() >= state.antiFlingRecoverUntil then
+		if linSpeed <= math.max(expectedSpeed + 18, 36) and angSpeed <= 12 then
+			local st = h:GetState()
+			if st ~= Enum.HumanoidStateType.Physics and st ~= Enum.HumanoidStateType.FallingDown and st ~= Enum.HumanoidStateType.Ragdoll then
+				state.antiFlingSafeCFrame = ch:GetPivot()
+			end
+		end
+	end
+	state.antiFlingPrevLinSpeed = linSpeed
+end
+
+function actions.toggleAntiFling()
+	state.antiFlingOn = not state.antiFlingOn
+	if state.antiFlingOn then
+		local ch = player.Character
+		local r = getRoot()
+		state.antiFlingSafeCFrame = ch and ch:GetPivot() or nil
+		state.antiFlingPrevLinSpeed = r and r.AssemblyLinearVelocity.Magnitude or 0
+		state.antiFlingRecoverUntil = 0
+	else
+		state.antiFlingSafeCFrame = nil
+		state.antiFlingPrevLinSpeed = 0
+		state.antiFlingRecoverUntil = 0
+	end
+	setToggle(antiFlingButton, L.ANTI_FLING, state.antiFlingOn)
+	setPinnedActiveVisual("ANTI_FLING", state.antiFlingOn)
+end
+trackConn(antiFlingButton.MouseButton1Click:Connect(actions.toggleAntiFling))
+-- =========================================================
 
 local floatClipBtn = makeBtn(extraScroll, L.FLOAT_CLIP .. ": " .. L.OFF, UDim2.fromOffset(194, 28), UDim2.fromOffset(4, 4), nil, 15, 11, true)
 local upButton = makeBtn(extraScroll, L.UP, UDim2.fromOffset(94, 28), UDim2.fromOffset(4, 38), nil, 15, 11, true)
@@ -1369,7 +1626,7 @@ for dir, btn in pairs({ UP = upButton, DOWN = downButton }) do
 		end
 	end))
 	trackConn(UIS.InputEnded:Connect(function(inp)
-		if inp == activeMenuInput and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1) then
+		if inp == activeMenuInput and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType.MouseButton1) then
 			activeMenuInput = nil
 			setD(false)
 		end
@@ -1409,6 +1666,14 @@ attachPlusBadge(noclipButton, "NOCLIP", L.NOCLIP, {
 attachPlusBadge(wallWalkButton, "WALL_WALK", L.WALL_WALK, {
 	w = 114, h = 34, pos = UDim2.fromScale(0.5, 0.39),
 	onClick = function() actions.toggleWallWalk() end,
+})
+attachPlusBadge(espButton, "ESP", L.ESP, {
+	w = 114, h = 34, pos = UDim2.fromScale(0.5, 0.41),
+	onClick = function() actions.toggleEsp() end,
+})
+attachPlusBadge(antiFlingButton, "ANTI_FLING", L.ANTI_FLING, {
+	w = 114, h = 34, pos = UDim2.fromScale(0.5, 0.43),
+	onClick = function() actions.toggleAntiFling() end,
 })
 attachPlusBadge(floatButton, "FLOAT", L.FLOAT, {
 	w = 112, h = 34, pos = UDim2.fromScale(0.5, 0.42),
@@ -1783,6 +2048,16 @@ end
 trackConn(flingToggleBtn.MouseButton1Click:Connect(actions.toggleFling))
 
 local function disableAllHubFeatures()
+	state.antiFlingOn = false
+	state.antiFlingSafeCFrame = nil
+	state.antiFlingPrevLinSpeed = 0
+	state.antiFlingRecoverUntil = 0
+	setToggle(antiFlingButton, L.ANTI_FLING, false)
+
+	state.espOn = false
+	clearAllEsp()
+	setToggle(espButton, L.ESP, false)
+
 	state.wallWalkOn = false
 	resetWallWalkPose()
 	setToggle(wallWalkButton, L.WALL_WALK, false)
@@ -1872,9 +2147,12 @@ end
 trackConn(RunService.Heartbeat:Connect(function(dt)
 	if state.isCleanedUp then return end
 	applyMoveStats()
+	stepEsp()
 	state.rainbowAngle = (state.rainbowAngle + dt * 135) % 360
 	for _, g in ipairs(rainbowGradients) do if g and g.Parent then g.Rotation = state.rainbowAngle end end
 	local ch, h, r = player.Character, getHumanoid(), getRoot()
+
+	stepAntiFling(ch, h, r)
 
 	local underFloatThreshold = state.floatOn and state.floatHeight and (state.floatHeight + state.floatThickness * 0.5 - 0.1) or nil
 	local targetRootForSpy = state.permTpOn and getTargetRoot(state.selectedPlayer) or nil
@@ -1926,6 +2204,7 @@ trackConn(RunService.Heartbeat:Connect(function(dt)
 					stopFlingSpin()
 					state.flingSpinAttachment = Instance.new("Attachment", r)
 					state.flingAngularVelocity = Instance.new("AngularVelocity", r)
+					state.flingAngularVelocity.Name = "TRE_SPIN_AV"
 					state.flingAngularVelocity.Attachment0, state.flingAngularVelocity.RelativeTo, state.flingAngularVelocity.MaxTorque = state.flingSpinAttachment, Enum.ActuatorRelativeTo.World, math.huge
 				end
 				state.flingAngularVelocity.AngularVelocity = Vector3.new(0, math.clamp(state.flingForce * 0.04, 25, 320), 0)
@@ -2042,6 +2321,9 @@ trackConn(player.CharacterAdded:Connect(function(newCh)
 	if state.isCleanedUp then return end
 	state.wallWalkOn = false
 	state.lastNoclipApplied = nil
+	state.antiFlingSafeCFrame = nil
+	state.antiFlingPrevLinSpeed = 0
+	state.antiFlingRecoverUntil = 0
 	resetWallWalkPose()
 	restoreFloatWorld()
 	table.clear(collisionStates)
@@ -2060,6 +2342,8 @@ trackConn(player.CharacterAdded:Connect(function(newCh)
 	if not state.isCleanedUp then
 		updateNoclipButtonUI()
 		setToggle(wallWalkButton, L.WALL_WALK, false)
+		setToggle(espButton, L.ESP, state.espOn)
+		setToggle(antiFlingButton, L.ANTI_FLING, state.antiFlingOn)
 		setPermTpVis(false)
 		setNoclip(shouldNoclip())
 		applyMoveStats()
