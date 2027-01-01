@@ -95,9 +95,10 @@ local FADE_OUT_TIME = 0.6
 local MAX_SHARDS, SHARD_LIFETIME = 70, 4.5
 local FLING_SWITCH_INTERVAL = 5.0
 
-local CLIMB_SAFE_MIN = 1.3
-local CLIMB_SAFE_MAX = 1.6
-local CLIMB_SAFE_TARGET = 1.45
+-- Khoang cach an toan 0.7 - 1 stud
+local CLIMB_SAFE_MIN = 0.7
+local CLIMB_SAFE_MAX = 1.0
+local CLIMB_SAFE_TARGET = 0.85
 local SIDEWAYS_SPEED_MULT = 0.8
 local STRAIGHT_COS_20 = math.cos(math.rad(20))
 local IDLE_FALL_SPEED = 0
@@ -142,10 +143,12 @@ local state = {
 	climbWallNormal = Vector3.new(0, 0, -1),
 	climbReleaseUntil = 0,
 	climbIdleAnchorY = nil,
-	climbAnimTrack = nil,
-	climbAnimId = nil,
+	climbSidePhase = 0,
+	climbTrussPart = nil,
 	climbJumpConn = nil,
 	climbJumpReqConn = nil,
+	climbCustomTrack = nil,
+	climbCustomAnimId = nil,
 	lastNoclipApplied = nil,
 }
 
@@ -166,6 +169,82 @@ end
 local function getRoot()
 	local ch = player.Character
 	return ch and ch:FindFirstChild("HumanoidRootPart") or nil
+end
+
+local function getClimbAnimIdFromCharacter(ch)
+	if not ch then return nil end
+	local animate = ch:FindFirstChild("Animate")
+	local climbFolder = animate and animate:FindFirstChild("climb")
+	local climbAnim = climbFolder and climbFolder:FindFirstChild("ClimbAnim")
+	if climbAnim and climbAnim:IsA("Animation") and type(climbAnim.AnimationId) == "string" and climbAnim.AnimationId ~= "" then
+		return climbAnim.AnimationId
+	end
+	return nil
+end
+
+local function syncClimbAnimation(ch, h, isMoving, isSideways)
+	if not ch or not h then return end
+	local animator = h:FindFirstChildOfClass("Animator")
+	if not animator then return end
+
+	local climbId = getClimbAnimIdFromCharacter(ch)
+	if climbId and climbId ~= "" then
+		if not state.climbCustomTrack or state.climbCustomAnimId ~= climbId then
+			if state.climbCustomTrack then
+				pcall(function() state.climbCustomTrack:Stop(0.1); state.climbCustomTrack:Destroy() end)
+				state.climbCustomTrack = nil
+			end
+			local ok, track = pcall(function()
+				local animObj = Instance.new("Animation")
+				animObj.AnimationId = climbId
+				return animator:LoadAnimation(animObj)
+			end)
+			if ok and track then
+				track.Priority = Enum.AnimationPriority.Movement
+				track.Looped = true
+				state.climbCustomTrack = track
+				state.climbCustomAnimId = climbId
+			end
+		end
+	end
+
+	if isMoving then
+		if state.climbCustomTrack then
+			if not state.climbCustomTrack.IsPlaying then
+				pcall(function() state.climbCustomTrack:Play(0.12, 1, isSideways and 1.1 or 1.0) end)
+			else
+				pcall(function() state.climbCustomTrack:AdjustSpeed(isSideways and 1.1 or 1.0) end)
+			end
+		else
+			for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do
+				local n = string.lower(tr.Name)
+				if string.find(n, "climb", 1, true) then
+					pcall(function() tr:AdjustSpeed(isSideways and 1.1 or 1.0) end)
+				end
+			end
+		end
+	else
+		if state.climbCustomTrack and state.climbCustomTrack.IsPlaying then
+			pcall(function() state.climbCustomTrack:AdjustSpeed(0) end)
+		end
+		for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do
+			local n = string.lower(tr.Name)
+			if string.find(n, "climb", 1, true) and tr ~= state.climbCustomTrack then
+				pcall(function() tr:AdjustSpeed(0) end)
+			end
+		end
+	end
+end
+
+local function stopClimbCustomAnimation()
+	if state.climbCustomTrack then
+		pcall(function()
+			state.climbCustomTrack:Stop(0.12)
+			state.climbCustomTrack:Destroy()
+		end)
+		state.climbCustomTrack = nil
+		state.climbCustomAnimId = nil
+	end
 end
 
 local function setJump(val)
@@ -842,41 +921,36 @@ function actions.toggleNoclip()
 end
 trackConn(noclipButton.MouseButton1Click:Connect(actions.toggleNoclip))
 
-local function resolveClimbAnimationId()
-	local ch = player.Character
-	if ch then
-		local climbAnim = ch:FindFirstChild("ClimbAnim", true)
-		if climbAnim and climbAnim:IsA("Animation") and type(climbAnim.AnimationId) == "string" and climbAnim.AnimationId ~= "" then
-			return climbAnim.AnimationId
-		end
-		local animateScript = ch:FindFirstChild("Animate")
-		if animateScript then
-			local climbFolder = animateScript:FindFirstChild("climb")
-			if climbFolder then
-				local firstAnim = climbFolder:FindFirstChildWhichIsA("Animation", true)
-				if firstAnim and type(firstAnim.AnimationId) == "string" and firstAnim.AnimationId ~= "" then
-					return firstAnim.AnimationId
-				end
-			end
-		end
+local function destroyClimbTruss()
+	if state.climbTrussPart then
+		pcall(function() state.climbTrussPart:Destroy() end)
+		state.climbTrussPart = nil
 	end
-	return "rbxassetid://507765644"
 end
 
-local function stopClimbAnimTrack()
-	if state.climbAnimTrack then
-		pcall(function()
-			state.climbAnimTrack:Stop(0.1)
-			state.climbAnimTrack:Destroy()
-		end)
-		state.climbAnimTrack = nil
+local function ensureClimbTruss()
+	if state.climbTrussPart and state.climbTrussPart.Parent then
+		return state.climbTrussPart
 	end
+	local tr = Instance.new("TrussPart")
+	tr.Name = "TRE_CLIMB_TRUSS"
+	tr.Size = Vector3.new(2, 16, 2)
+	tr.Anchored = true
+	tr.CanCollide = true
+	tr.CanTouch = false
+	tr.CanQuery = false
+	tr.Transparency = 1
+	tr.Parent = workspace
+	state.climbTrussPart = tr
+	return tr
 end
 
 local function resetWallWalkPose()
 	state.climbAttached = false
 	state.climbIdleAnchorY = nil
-	stopClimbAnimTrack()
+	state.climbSidePhase = 0
+	stopClimbCustomAnimation()
+	destroyClimbTruss()
 	local h = getHumanoid()
 	if h then
 		pcall(function()
@@ -890,8 +964,10 @@ local function triggerClimbJumpDrop()
 	if not state.climbAttached then return end
 	state.climbAttached = false
 	state.climbIdleAnchorY = nil
+	state.climbSidePhase = 0
 	state.climbReleaseUntil = os.clock() + 0.5
-	stopClimbAnimTrack()
+	stopClimbCustomAnimation()
+	destroyClimbTruss()
 
 	local h, r = getHumanoid(), getRoot()
 	pcall(function()
@@ -940,49 +1016,9 @@ local function bindClimbJumpListener(h)
 	end))
 end
 
-local function ensureClimbAnim(h, isMoving, dirSignY)
-	if not h then return end
-	local targetId = resolveClimbAnimationId()
-	if state.climbAnimTrack and state.climbAnimId ~= targetId then
-		stopClimbAnimTrack()
-	end
-	state.climbAnimId = targetId
-
-	if not state.climbAnimTrack then
-		local animObj = h:FindFirstChildOfClass("Animator")
-		if animObj then
-			local anim = Instance.new("Animation")
-			anim.AnimationId = state.climbAnimId
-			local ok, tr = pcall(function() return animObj:LoadAnimation(anim) end)
-			if ok and tr then
-				tr.Priority = Enum.AnimationPriority.Action
-				tr.Looped = true
-				tr:Play(0.1)
-				state.climbAnimTrack = tr
-			end
-		end
-	end
-
-	if state.climbAnimTrack then
-		pcall(function()
-			if isMoving then
-				if not state.climbAnimTrack.IsPlaying then
-					state.climbAnimTrack:Play(0.08)
-				end
-				local spd = (dirSignY and dirSignY < -0.15) and -1.15 or 1.25
-				state.climbAnimTrack:AdjustSpeed(spd)
-			else
-				if not state.climbAnimTrack.IsPlaying then
-					state.climbAnimTrack:Play(0.05)
-				end
-				state.climbAnimTrack:AdjustSpeed(0)
-			end
-		end)
-	end
-end
-
 local function isValidSolidWall(inst, ownChar)
 	if not inst or not inst:IsA("BasePart") then return false end
+	if inst == state.climbTrussPart then return false end
 	if ownChar and inst:IsDescendantOf(ownChar) then return false end
 	if state.floatPlatform and inst == state.floatPlatform then return false end
 	if not inst.CanCollide then return false end
@@ -995,6 +1031,7 @@ local function raycastSolidWall(origin, dirUnit, maxDist, ownChar)
 	local excl = {}
 	if ownChar then table.insert(excl, ownChar) end
 	if state.floatPlatform then table.insert(excl, state.floatPlatform) end
+	if state.climbTrussPart then table.insert(excl, state.climbTrussPart) end
 	params.FilterDescendantsInstances = excl
 
 	local curOrigin = origin
@@ -1002,13 +1039,13 @@ local function raycastSolidWall(origin, dirUnit, maxDist, ownChar)
 	for _ = 1, 5 do
 		if remaining <= 0.05 then break end
 		local hit = workspace:Raycast(curOrigin, dirUnit * remaining, params)
-		if not hit then return nil, nil end
+		if not hit then return nil, nil, nil end
 		local hitChar = hit.Instance:FindFirstAncestorOfClass("Model")
 		local isPlayerPart = hitChar and Players:GetPlayerFromCharacter(hitChar) ~= nil
 		if not isPlayerPart and isValidSolidWall(hit.Instance, ownChar) and math.abs(hit.Normal.Y) < 0.5 then
 			local n = Vector3.new(hit.Normal.X, 0, hit.Normal.Z)
 			if n.Magnitude > 0.01 then
-				return n.Unit, hit.Distance + (curOrigin - origin).Magnitude
+				return n.Unit, hit.Distance + (curOrigin - origin).Magnitude, hit.Position
 			end
 		end
 		table.insert(excl, hit.Instance)
@@ -1016,7 +1053,7 @@ local function raycastSolidWall(origin, dirUnit, maxDist, ownChar)
 		curOrigin = hit.Position + dirUnit * 0.04
 		remaining = maxDist - (curOrigin - origin).Magnitude
 	end
-	return nil, nil
+	return nil, nil, nil
 end
 
 local function findWallForClimb(ch, h, r)
@@ -1035,22 +1072,22 @@ local function findWallForClimb(ch, h, r)
 	table.insert(candidates, r.CFrame.RightVector)
 	table.insert(candidates, -r.CFrame.RightVector)
 
-	local maxDist = state.climbAttached and 2.6 or 1.85
+	local maxDist = state.climbAttached and 2.2 or 1.45
 	for _, dir in ipairs(candidates) do
 		local f = Vector3.new(dir.X, 0, dir.Z)
 		if f.Magnitude > 0.01 then
 			f = f.Unit
-			local n1, d1 = raycastSolidWall(r.Position, f, maxDist, ch)
+			local n1, d1, p1 = raycastSolidWall(r.Position, f, maxDist, ch)
 			if n1 then
-				return n1, d1
+				return n1, d1, p1
 			end
-			local n2, d2 = raycastSolidWall(r.Position - Vector3.new(0, 1.35, 0), f, maxDist, ch)
+			local n2, d2, p2 = raycastSolidWall(r.Position - Vector3.new(0, 1.35, 0), f, maxDist, ch)
 			if n2 then
-				return n2, d2
+				return n2, d2, p2
 			end
 		end
 	end
-	return nil, nil
+	return nil, nil, nil
 end
 
 local function stepWallWalk(ch, h, r, dt)
@@ -1069,7 +1106,7 @@ local function stepWallWalk(ch, h, r, dt)
 		return
 	end
 
-	local wallN, dist = findWallForClimb(ch, h, r)
+	local wallN, dist, hitPos = findWallForClimb(ch, h, r)
 	if not wallN then
 		if state.climbAttached then
 			resetWallWalkPose()
@@ -1080,6 +1117,7 @@ local function stepWallWalk(ch, h, r, dt)
 	if not state.climbAttached then
 		state.climbAttached = true
 		state.climbIdleAnchorY = r.Position.Y
+		state.climbSidePhase = 0
 		bindClimbJumpListener(h)
 	end
 	state.climbWallNormal = wallN
@@ -1092,8 +1130,8 @@ local function stepWallWalk(ch, h, r, dt)
 	local vertBaseSpeed = math.max(baseSpeed * 0.9, 14)
 
 	local vel = Vector3.zero
-	local verticalIntent = 0
 	local targetY = r.Position.Y
+	local isSideways = false
 
 	if isMoving then
 		state.climbIdleAnchorY = nil
@@ -1105,12 +1143,14 @@ local function stepWallWalk(ch, h, r, dt)
 		local horizMove = flatMove - wallN * flatMove:Dot(wallN)
 		local horizVel = Vector3.zero
 		local straightness = math.abs(flatMove:Dot(-wallN))
-		if straightness < STRAIGHT_COS_20 and horizMove.Magnitude > 0.05 then
+		isSideways = straightness < STRAIGHT_COS_20 and horizMove.Magnitude > 0.05
+		if isSideways then
 			horizVel = horizMove.Unit * sideSpeed
 		end
 
 		local towardWall = -flatMove:Dot(wallN)
 		local camFacingWall = camLook:Dot(-wallN)
+		local verticalIntent = 0
 		if camFacingWall > 0.35 then
 			verticalIntent = math.clamp(towardWall * 1.4, -1, 1)
 		else
@@ -1120,18 +1160,26 @@ local function stepWallWalk(ch, h, r, dt)
 
 		local vertVel = verticalIntent * vertBaseSpeed
 
+		-- Khi di ngang trai/phai, tao nhip leo doc nhe de animation leo tay chan hoat dong ca khi di ngang
+		if isSideways and math.abs(verticalIntent) < 0.25 then
+			state.climbSidePhase += dt * (sideSpeed * 0.75)
+			vertVel = math.cos(state.climbSidePhase) * math.min(vertBaseSpeed * 0.5, 8.5)
+		else
+			state.climbSidePhase = 0
+		end
+
 		local radialVel = Vector3.zero
 		if dist then
 			if dist > CLIMB_SAFE_MAX then
-				radialVel = -wallN * math.clamp((dist - CLIMB_SAFE_TARGET) * 10, 0, 10)
+				radialVel = -wallN * math.clamp((dist - CLIMB_SAFE_TARGET) * 14, 0, 14)
 			elseif dist < CLIMB_SAFE_MIN then
-				radialVel = wallN * math.clamp((CLIMB_SAFE_TARGET - dist) * 10, 0, 10)
+				radialVel = wallN * math.clamp((CLIMB_SAFE_TARGET - dist) * 14, 0, 14)
 			end
 		end
 
 		vel = horizVel + Vector3.new(0, vertVel, 0) + radialVel
 	else
-		-- Đứng im bám tường: giữ nguyên độ cao neo, tụt 0 stud/s
+		state.climbSidePhase = 0
 		if state.climbIdleAnchorY == nil then
 			state.climbIdleAnchorY = r.Position.Y
 		end
@@ -1139,12 +1187,19 @@ local function stepWallWalk(ch, h, r, dt)
 		local radialVel = Vector3.zero
 		if dist then
 			if dist > CLIMB_SAFE_MAX then
-				radialVel = -wallN * math.clamp((dist - CLIMB_SAFE_TARGET) * 8, 0, 6)
+				radialVel = -wallN * math.clamp((dist - CLIMB_SAFE_TARGET) * 12, 0, 10)
 			elseif dist < CLIMB_SAFE_MIN then
-				radialVel = wallN * math.clamp((CLIMB_SAFE_TARGET - dist) * 8, 0, 6)
+				radialVel = wallN * math.clamp((CLIMB_SAFE_TARGET - dist) * 12, 0, 10)
 			end
 		end
 		vel = Vector3.new(radialVel.X, IDLE_FALL_SPEED, radialVel.Z)
+	end
+
+	local truss = ensureClimbTruss()
+	if truss and hitPos then
+		local wallSurfacePos = Vector3.new(hitPos.X, r.Position.Y, hitPos.Z)
+		local trussCenter = wallSurfacePos - wallN * CLIMB_SAFE_TARGET
+		truss.CFrame = CFrame.lookAt(trussCenter, trussCenter - wallN)
 	end
 
 	local faceDir = -wallN
@@ -1153,19 +1208,24 @@ local function stepWallWalk(ch, h, r, dt)
 	local blendedLook = currentFlatLook:Lerp(faceDir, math.clamp(dt * 12, 0.2, 0.85))
 	if blendedLook.Magnitude > 0.01 then blendedLook = blendedLook.Unit else blendedLook = faceDir end
 
-	ensureClimbAnim(h, isMoving, verticalIntent)
-
 	pcall(function()
 		h.AutoRotate = false
 		h.PlatformStand = false
-		if h:GetState() == Enum.HumanoidStateType.Freefall or h:GetState() == Enum.HumanoidStateType.FallingDown then
+		if h:GetState() ~= Enum.HumanoidStateType.Climbing then
 			h:ChangeState(Enum.HumanoidStateType.Climbing)
 		end
-		local pos = Vector3.new(r.Position.X, targetY, r.Position.Z)
-		r.CFrame = CFrame.lookAt(pos, pos + blendedLook)
+		if not isMoving then
+			local pos = Vector3.new(r.Position.X, targetY, r.Position.Z)
+			r.CFrame = CFrame.lookAt(pos, pos + blendedLook)
+		else
+			local pos = r.Position
+			r.CFrame = CFrame.lookAt(pos, pos + blendedLook)
+		end
 		r.AssemblyLinearVelocity = vel
 		r.AssemblyAngularVelocity = Vector3.zero
 	end)
+
+	syncClimbAnimation(ch, h, isMoving, isSideways)
 end
 
 function actions.toggleWallWalk()
@@ -1173,9 +1233,9 @@ function actions.toggleWallWalk()
 	if not state.wallWalkOn then
 		resetWallWalkPose()
 	else
-		state.climbAnimId = resolveClimbAnimationId()
 		state.climbReleaseUntil = 0
 		state.climbIdleAnchorY = nil
+		state.climbSidePhase = 0
 		bindClimbJumpListener(getHumanoid())
 	end
 	setToggle(wallWalkButton, L.WALL_WALK, state.wallWalkOn)
@@ -1208,7 +1268,7 @@ local function syncFloatWorld(act)
 	local keep = {}
 	if ok and touching then
 		for _, o in ipairs(touching) do
-			if o:IsA("BasePart") and o ~= state.floatPlatform and (not player.Character or not o:IsDescendantOf(player.Character)) then
+			if o:IsA("BasePart") and o ~= state.floatPlatform and o ~= state.climbTrussPart and (not player.Character or not o:IsDescendantOf(player.Character)) then
 				if floatClipWorldStates[o] == nil then
 					floatClipWorldStates[o] = o.CanCollide
 				end
@@ -1310,7 +1370,7 @@ for dir, btn in pairs({ UP = upButton, DOWN = downButton }) do
 		end
 	end))
 	trackConn(UIS.InputEnded:Connect(function(inp)
-		if inp == activeMenuInput and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType.MouseButton1) then
+		if inp == activeMenuInput and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1) then
 			activeMenuInput = nil
 			setD(false)
 		end
@@ -1977,7 +2037,6 @@ trackConn(player.CharacterAdded:Connect(function(newCh)
 	end)
 	task.wait(1)
 	if not state.isCleanedUp then
-		state.climbAnimId = resolveClimbAnimationId()
 		updateNoclipButtonUI()
 		setToggle(wallWalkButton, L.WALL_WALK, false)
 		setPermTpVis(false)
@@ -1986,7 +2045,6 @@ trackConn(player.CharacterAdded:Connect(function(newCh)
 	end
 end))
 
-state.climbAnimId = resolveClimbAnimationId()
 bindClimbJumpListener(getHumanoid())
 updateTargetLabel()
 updateFlingSummary()
