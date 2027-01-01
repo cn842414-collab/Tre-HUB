@@ -182,6 +182,17 @@ local function getClimbAnimIdFromCharacter(ch)
 	return nil
 end
 
+local function stopClimbCustomAnimation()
+	if state.climbCustomTrack then
+		pcall(function()
+			state.climbCustomTrack:Stop(0.12)
+			state.climbCustomTrack:Destroy()
+		end)
+		state.climbCustomTrack = nil
+		state.climbCustomAnimId = nil
+	end
+end
+
 local function syncClimbAnimation(ch, h, isMoving, isSideways)
 	if not ch or not h then return end
 	local animator = h:FindFirstChildOfClass("Animator")
@@ -190,10 +201,7 @@ local function syncClimbAnimation(ch, h, isMoving, isSideways)
 	local climbId = getClimbAnimIdFromCharacter(ch)
 	if climbId and climbId ~= "" then
 		if not state.climbCustomTrack or state.climbCustomAnimId ~= climbId then
-			if state.climbCustomTrack then
-				pcall(function() state.climbCustomTrack:Stop(0.1); state.climbCustomTrack:Destroy() end)
-				state.climbCustomTrack = nil
-			end
+			stopClimbCustomAnimation()
 			local ok, track = pcall(function()
 				local animObj = Instance.new("Animation")
 				animObj.AnimationId = climbId
@@ -233,17 +241,6 @@ local function syncClimbAnimation(ch, h, isMoving, isSideways)
 				pcall(function() tr:AdjustSpeed(0) end)
 			end
 		end
-	end
-end
-
-local function stopClimbCustomAnimation()
-	if state.climbCustomTrack then
-		pcall(function()
-			state.climbCustomTrack:Stop(0.12)
-			state.climbCustomTrack:Destroy()
-		end)
-		state.climbCustomTrack = nil
-		state.climbCustomAnimId = nil
 	end
 end
 
@@ -956,6 +953,9 @@ local function resetWallWalkPose()
 		pcall(function()
 			h.AutoRotate = true
 			h.PlatformStand = false
+			if h:GetState() == Enum.HumanoidStateType.Climbing then
+				h:ChangeState(Enum.HumanoidStateType.GettingUp)
+			end
 		end)
 	end
 end
@@ -1160,7 +1160,6 @@ local function stepWallWalk(ch, h, r, dt)
 
 		local vertVel = verticalIntent * vertBaseSpeed
 
-		-- Khi di ngang trai/phai, tao nhip leo doc nhe de animation leo tay chan hoat dong ca khi di ngang
 		if isSideways and math.abs(verticalIntent) < 0.25 then
 			state.climbSidePhase += dt * (sideSpeed * 0.75)
 			vertVel = math.cos(state.climbSidePhase) * math.min(vertBaseSpeed * 0.5, 8.5)
@@ -1783,26 +1782,48 @@ end
 
 trackConn(flingToggleBtn.MouseButton1Click:Connect(actions.toggleFling))
 
-local function cleanupHub(destGui)
-	if state.isCleanedUp then return end
-	state.isCleanedUp = true
+local function disableAllHubFeatures()
 	state.wallWalkOn = false
 	resetWallWalkPose()
-	clearPinnedButtons()
+	setToggle(wallWalkButton, L.WALL_WALK, false)
+
 	state.permTpOn = false
+	setPermTpVis(false)
 	returnFromTp()
+
 	state.flingToken += 1
 	state.flingOn = false
 	state.activeFlingTarget, state.flingReturnCFrame = nil, nil
 	stopFlingSpin()
 	restoreFlingCam()
+	setToggle(flingToggleBtn, L.FLING, false)
+	updateFlingSummary()
+
 	state.floatOn, state.floatUp, state.floatDown, state.floatHeight = false, false, false, nil
 	state.floatClipOn = false
 	restoreFloatWorld()
-	if state.floatPlatform then state.floatPlatform:Destroy(); state.floatPlatform = nil end
+	updateFloatSlidersVis(false)
+	if state.floatPlatform then
+		pcall(function() state.floatPlatform:Destroy() end)
+		state.floatPlatform = nil
+	end
+	setToggle(floatButton, L.FLOAT, false)
+	setToggle(floatClipBtn, L.FLOAT_CLIP, false)
+	upButton.Text, downButton.Text = L.UP, L.DOWN
+	upButton.BackgroundColor3, downButton.BackgroundColor3 = Color3.fromRGB(55, 65, 90), Color3.fromRGB(55, 65, 90)
+
 	state.noclipOn = false
 	state.lastNoclipApplied = nil
 	setNoclip(false)
+	updateNoclipButtonUI()
+	zeroCharacterMomentum()
+	clearPinnedButtons()
+end
+
+local function cleanupHub(destGui)
+	if state.isCleanedUp then return end
+	state.isCleanedUp = true
+	disableAllHubFeatures()
 	for _, c in ipairs(connections) do if c and c.Connected then pcall(function() c:Disconnect() end) end end
 	table.clear(connections)
 	if destGui and gui and gui.Parent then pcall(function() gui:Destroy() end) end
@@ -1839,7 +1860,7 @@ end
 local function shatterMenu(onDone)
 	if state.isShattering then return end
 	state.isShattering = true
-	clearPinnedButtons()
+	disableAllHubFeatures()
 	local rng = Random.new()
 	local pal = { Color3.fromRGB(255,0,0), Color3.fromRGB(255,127,0), Color3.fromRGB(255,255,0), Color3.fromRGB(0,255,0), Color3.fromRGB(0,170,255), Color3.fromRGB(75,0,255), Color3.fromRGB(238,0,255) }
 	local fdel, rem = math.max(0.1, SHARD_LIFETIME - FADE_OUT_TIME), MAX_SHARDS
