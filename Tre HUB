@@ -101,8 +101,10 @@ local FADE_OUT_TIME = 0.6
 local MAX_SHARDS, SHARD_LIFETIME = 70, 4.5
 local FLING_SWITCH_INTERVAL = 5.0
 
-local ANTI_FLING_WINDOW_SEC = 1.0
-local ANTI_FLING_ALLOWED_1S_SPEED = 220
+local ANTI_FLING_SAFE_SAVE_INTERVAL = 0.5
+local ANTI_FLING_SAFE_MAX_SPEED = 50
+local ANTI_FLING_BURST_WINDOW_SEC = 0.25
+local ANTI_FLING_BURST_JUMP_THRESHOLD = 220
 local ANTI_FLING_MAX_SPEED = 600
 
 -- Khoang cach an toan 0.7 - 1 stud
@@ -120,10 +122,10 @@ local state = {
 	espOn = false,
 	antiFlingOn = false,
 	antiFlingSafeCFrame = nil,
-	antiFlingPrevCFrame = nil,
+	antiFlingLastSafeSave = 0,
 	antiFlingRecoverUntil = 0,
 	antiFlingSamples = {},
-	antiFlingCreatorHandled = false,
+	antiFlingHandledCreators = setmetatable({}, { __mode = "k" }),
 	isCleanedUp = false,
 	isShattering = false,
 	rainbowAngle = 0,
@@ -978,35 +980,29 @@ end))
 -- ====================================================
 
 -- ==================== ANTI FLING SYSTEM ====================
-local function resetAntiFlingTracking(ch, r)
+local function resetAntiFlingTracking(r, now)
+	local tNow = now or os.clock()
 	table.clear(state.antiFlingSamples)
-	state.antiFlingCreatorHandled = false
-	local cf = ch and ch:GetPivot() or nil
-	state.antiFlingSafeCFrame = cf
-	state.antiFlingPrevCFrame = cf
+	state.antiFlingLastSafeSave = tNow
 	if r then
 		table.insert(state.antiFlingSamples, {
-			t = os.clock(),
-			pos = r.Position,
+			t = tNow,
 			speed = r.AssemblyLinearVelocity.Magnitude,
 		})
 	end
 end
 
-local function findCreatorInHumanoid(h)
+local function findUnhandledCreateInHumanoid(h)
 	if not h then return nil end
-	local c = h:FindFirstChild("creator") or h:FindFirstChild("Create")
-	if c then return c end
 	for _, child in ipairs(h:GetChildren()) do
-		local low = string.lower(child.Name)
-		if low == "creator" or low == "create" then
+		if (child.Name == "Create" or child.Name == "creator") and not state.antiFlingHandledCreators[child] then
 			return child
 		end
 	end
 	return nil
 end
 
-local function clearFlingForcesOnCharacter(ch, h, r, removeCreator)
+local function clearFlingForcesOnCharacter(ch, h, r)
 	pcall(function()
 		if ch then
 			for _, obj in ipairs(ch:GetDescendants()) do
@@ -1018,12 +1014,6 @@ local function clearFlingForcesOnCharacter(ch, h, r, removeCreator)
 			end
 		end
 		if h then
-			if removeCreator then
-				local creatorObj = findCreatorInHumanoid(h)
-				if creatorObj then
-					creatorObj:Destroy()
-				end
-			end
 			h.PlatformStand = false
 			h.Sit = false
 			h.AutoRotate = true
@@ -1049,89 +1039,78 @@ local function clearFlingForcesOnCharacter(ch, h, r, removeCreator)
 	end)
 end
 
-local function triggerOnceNeutralizeAndRelease(ch, h, r, spotCf, removeCreator)
-	local targetCf = spotCf or state.antiFlingSafeCFrame or (ch and ch:GetPivot())
+local function triggerAntiFlingOnce(ch, h, r, now, creatorObj)
+	if creatorObj then
+		state.antiFlingHandledCreators[creatorObj] = true
+		pcall(function()
+			creatorObj:Destroy()
+		end)
+	end
+	local targetCf = state.antiFlingSafeCFrame
 	if targetCf and ch and ch.Parent then
 		pcall(function()
 			ch:PivotTo(targetCf)
 		end)
 	end
-	clearFlingForcesOnCharacter(ch, h, r, removeCreator)
-	table.clear(state.antiFlingSamples)
-	if r then
-		table.insert(state.antiFlingSamples, {
-			t = os.clock(),
-			pos = r.Position,
-			speed = 0,
-		})
-	end
-	state.antiFlingSafeCFrame = targetCf
-	state.antiFlingPrevCFrame = targetCf
-	state.antiFlingRecoverUntil = os.clock() + 0.35
+	clearFlingForcesOnCharacter(ch, h, r)
+	resetAntiFlingTracking(r, now)
+	state.antiFlingRecoverUntil = now + 0.35
 end
 
 local function stepAntiFling(ch, h, r)
 	if not state.antiFlingOn or state.isCleanedUp or not ch or not h or not r then
 		return
 	end
-	-- Không tự chặn chính mình khi đang chủ động Fling người khác
 	if state.flingOn then
-		resetAntiFlingTracking(ch, r)
+		resetAntiFlingTracking(r)
 		return
 	end
 
 	local now = os.clock()
-	local pos = r.Position
-	local curCf = ch:GetPivot()
-	local linSpeed = r.AssemblyLinearVelocity.Magnitude
-	local creatorObj = findCreatorInHumanoid(h)
-
-	-- Khi có creator / Create ở Humanoid:
-	-- Chỉ cần có nó (dù 0 stud) -> dịch chuyển 1 lần về chỗ trước khi bị + triệt tiêu lực 1 lần + thả người chơi
-	if creatorObj ~= nil then
-		if not state.antiFlingCreatorHandled then
-			state.antiFlingCreatorHandled = true
-			local beforeSpot = state.antiFlingPrevCFrame or state.antiFlingSafeCFrame or curCf
-			triggerOnceNeutralizeAndRelease(ch, h, r, beforeSpot, true)
-			return
-		end
-	else
-		state.antiFlingCreatorHandled = false
+	if state.antiFlingSafeCFrame == nil then
+		state.antiFlingSafeCFrame = ch:GetPivot()
+		state.antiFlingLastSafeSave = now
 	end
 
-	-- Giữ các mẫu trong khung 1.0s
-	local samples = state.antiFlingSamples
-	while #samples > 0 and (now - samples[1].t) > ANTI_FLING_WINDOW_SEC do
-		table.remove(samples, 1)
-	end
-
-	-- Trong 1s: cho phép tối đa 220 stud/s, trần tối đa 600 stud/s; qua 600 stud/s sẽ bị cản
-	local maxSpeedIn1s = linSpeed
-	for _, s in ipairs(samples) do
-		if s.speed > maxSpeedIn1s then
-			maxSpeedIn1s = s.speed
-		end
-	end
-
-	local exceeded600 = linSpeed > ANTI_FLING_MAX_SPEED
-	local exceeded220In1s = (maxSpeedIn1s > ANTI_FLING_ALLOWED_1S_SPEED) and (linSpeed > ANTI_FLING_ALLOWED_1S_SPEED)
-
-	if exceeded600 or exceeded220In1s then
-		local safeSpot = state.antiFlingSafeCFrame or state.antiFlingPrevCFrame or curCf
-		triggerOnceNeutralizeAndRelease(ch, h, r, safeSpot, false)
+	-- 1) Co Create / creator trong Humanoid -> du 0 stud cung dich chuyen 1 lan, triet tieu luc 1 lan roi tha
+	local creatorObj = findUnhandledCreateInHumanoid(h)
+	if creatorObj then
+		triggerAntiFlingOnce(ch, h, r, now, creatorObj)
 		return
 	end
 
-	table.insert(samples, { t = now, pos = pos, speed = linSpeed })
+	local linSpeed = r.AssemblyLinearVelocity.Magnitude
 
-	if now >= state.antiFlingRecoverUntil and linSpeed <= ANTI_FLING_ALLOWED_1S_SPEED then
-		local st = h:GetState()
-		if st ~= Enum.HumanoidStateType.Physics and st ~= Enum.HumanoidStateType.FallingDown and st ~= Enum.HumanoidStateType.Ragdoll then
-			state.antiFlingSafeCFrame = curCf
-		end
+	-- 2) Tran toc do toi da 600 stud/s (qua 600 bi can)
+	if linSpeed > ANTI_FLING_MAX_SPEED then
+		triggerAntiFlingOnce(ch, h, r, now, nil)
+		return
 	end
 
-	state.antiFlingPrevCFrame = curCf
+	-- 3) Tang dot ngot trong khoang ngan thi chan; tang dan (0 -> 90 -> 200 -> 500) thi bo qua
+	local samples = state.antiFlingSamples
+	while #samples > 0 and (now - samples[1].t) > ANTI_FLING_BURST_WINDOW_SEC do
+		table.remove(samples, 1)
+	end
+	if #samples > 0 then
+		local burstGain = linSpeed - samples[1].speed
+		if burstGain > ANTI_FLING_BURST_JUMP_THRESHOLD then
+			triggerAntiFlingOnce(ch, h, r, now, nil)
+			return
+		end
+	end
+	table.insert(samples, { t = now, speed = linSpeed })
+
+	-- 4) Luu vi tri an toan moi 0.5s, chi khi toc do <= 50 stud/s
+	if now >= state.antiFlingRecoverUntil and (now - state.antiFlingLastSafeSave) >= ANTI_FLING_SAFE_SAVE_INTERVAL then
+		state.antiFlingLastSafeSave = now
+		if linSpeed <= ANTI_FLING_SAFE_MAX_SPEED then
+			local st = h:GetState()
+			if st ~= Enum.HumanoidStateType.Physics and st ~= Enum.HumanoidStateType.FallingDown and st ~= Enum.HumanoidStateType.Ragdoll then
+				state.antiFlingSafeCFrame = ch:GetPivot()
+			end
+		end
+	end
 end
 
 function actions.toggleAntiFling()
@@ -1139,14 +1118,15 @@ function actions.toggleAntiFling()
 	if state.antiFlingOn then
 		local ch = player.Character
 		local r = getRoot()
+		local now = os.clock()
+		state.antiFlingSafeCFrame = ch and ch:GetPivot() or nil
 		state.antiFlingRecoverUntil = 0
-		resetAntiFlingTracking(ch, r)
+		resetAntiFlingTracking(r, now)
 	else
 		state.antiFlingSafeCFrame = nil
-		state.antiFlingPrevCFrame = nil
+		state.antiFlingLastSafeSave = 0
 		state.antiFlingRecoverUntil = 0
-		state.antiFlingCreatorHandled = false
-		resetAntiFlingTracking(nil, nil)
+		resetAntiFlingTracking(nil)
 	end
 	setToggle(antiFlingButton, L.ANTI_FLING, state.antiFlingOn)
 	setPinnedActiveVisual("ANTI_FLING", state.antiFlingOn)
@@ -2118,10 +2098,9 @@ trackConn(flingToggleBtn.MouseButton1Click:Connect(actions.toggleFling))
 local function disableAllHubFeatures()
 	state.antiFlingOn = false
 	state.antiFlingSafeCFrame = nil
-	state.antiFlingPrevCFrame = nil
+	state.antiFlingLastSafeSave = 0
 	state.antiFlingRecoverUntil = 0
-	state.antiFlingCreatorHandled = false
-	resetAntiFlingTracking(nil, nil)
+	resetAntiFlingTracking(nil)
 	setToggle(antiFlingButton, L.ANTI_FLING, false)
 
 	state.espOn = false
@@ -2392,10 +2371,9 @@ trackConn(player.CharacterAdded:Connect(function(newCh)
 	state.wallWalkOn = false
 	state.lastNoclipApplied = nil
 	state.antiFlingSafeCFrame = nil
-	state.antiFlingPrevCFrame = nil
+	state.antiFlingLastSafeSave = 0
 	state.antiFlingRecoverUntil = 0
-	state.antiFlingCreatorHandled = false
-	resetAntiFlingTracking(nil, nil)
+	resetAntiFlingTracking(nil)
 	resetWallWalkPose()
 	restoreFloatWorld()
 	table.clear(collisionStates)
