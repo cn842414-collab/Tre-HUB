@@ -5,14 +5,14 @@ local TweenService = game:GetService("TweenService")
 local LocalizationService = game:GetService("LocalizationService")
 
 local player = Players.LocalPlayer
+if not player then return end
+
 local playerGui = player:WaitForChild("PlayerGui")
 
 local oldGui = playerGui:FindFirstChild("TRE_HUB")
 if oldGui then
-	oldGui:Destroy()
+	pcall(function() oldGui:Destroy() end)
 end
-
-local camera = workspace.CurrentCamera
 
 local LANGS = {
 	vi = {
@@ -26,7 +26,7 @@ local LANGS = {
 		FLOAT = "ĐỆM BAY", FLOAT_CLIP = "ĐỆM XUYÊN", FLOAT_NEED = "BẬT ĐỆM TRƯỚC!",
 		UP = "LÊN", DOWN = "XUỐNG",
 		FLOAT_THICK = "ĐỘ DÀY ĐỆM: ", FLOAT_SIZE = "DÀI & RỘNG ĐỆM: ",
-		SPEED = "SPEED", JUMP = "JUMP",
+		SPEED = "SPEED", JUMP = "JUMP", CLIMB_SPEED = "TỐC LEO",
 		TARGET = "MỤC TIÊU: ", NO_TARGET = "CHƯA CHỌN",
 		PLAYER_LIST = "DS NGƯỜI CHƠI", SPY = "RÌNH MÒ", TP = "DỊCH CHUYỂN", CANCEL = "HỦY", PICK = "CHỌN",
 		SAVE_POS = "LƯU VỊ TRÍ", SAVED = "ĐÃ LƯU!", GO_POS = "VỀ VỊ TRÍ",
@@ -43,7 +43,7 @@ local LANGS = {
 		FLOAT = "FLOAT PAD", FLOAT_CLIP = "PAD CLIP", FLOAT_NEED = "ENABLE PAD FIRST!",
 		UP = "UP", DOWN = "DOWN",
 		FLOAT_THICK = "PAD THICKNESS: ", FLOAT_SIZE = "PAD SIZE: ",
-		SPEED = "SPEED", JUMP = "JUMP",
+		SPEED = "SPEED", JUMP = "JUMP", CLIMB_SPEED = "CLIMB SPD",
 		TARGET = "TARGET: ", NO_TARGET = "NONE",
 		PLAYER_LIST = "PLAYER LIST", SPY = "SPY", TP = "TELEPORT", CANCEL = "CANCEL", PICK = "PICK",
 		SAVE_POS = "SAVE POS", SAVED = "SAVED!", GO_POS = "GO BACK",
@@ -60,7 +60,7 @@ local LANGS = {
 		FLOAT = "PLATEFORME", FLOAT_CLIP = "TRAVERSER", FLOAT_NEED = "ACTIVEZ D'ABORD!",
 		UP = "HAUT", DOWN = "BAS",
 		FLOAT_THICK = "ÉPAISSEUR: ", FLOAT_SIZE = "TAILLE: ",
-		SPEED = "SPEED", JUMP = "JUMP",
+		SPEED = "SPEED", JUMP = "JUMP", CLIMB_SPEED = "VIT. GRIMPE",
 		TARGET = "CIBLE: ", NO_TARGET = "AUCUNE",
 		PLAYER_LIST = "LISTE JOUEURS", SPY = "ESPION", TP = "TÉLÉPORTER", CANCEL = "ANNULER", PICK = "CHOISIR",
 		SAVE_POS = "SAUVER POS", SAVED = "SAUVÉ !", GO_POS = "RETOUR POS",
@@ -84,6 +84,7 @@ local L = LANGS[detectLangFast()] or LANGS.vi
 local DEFAULT_WALK_SPEED = 16
 local DEFAULT_JUMP_POWER = 50
 local DEFAULT_JUMP_HEIGHT = 7.2
+local DEFAULT_CLIMB_SPEED = 18
 local DEFAULT_FLOAT_SPEED = 20
 local FADE_OUT_TIME = 0.6
 local MAX_SHARDS, SHARD_LIFETIME = 70, 4.5
@@ -117,6 +118,7 @@ local state = {
 	rainbowAngle = 0,
 	customWalkSpeed = nil,
 	customJumpVal = nil,
+	customClimbSpeed = nil,
 	selectedPlayer = nil,
 	permTpOn = false,
 	teleporting = false,
@@ -135,6 +137,7 @@ local state = {
 	climbAttached = false,
 	climbWallNormal = Vector3.new(0, 0, -1),
 	climbReleaseUntil = 0,
+	climbExitClampUntil = 0,
 	climbIdleAnchorY = nil,
 	climbSidePhase = 0,
 	climbTrussPart = nil,
@@ -164,6 +167,53 @@ local function getRoot()
 	return ch and ch:FindFirstChild("HumanoidRootPart") or nil
 end
 
+local function getNormalWalkSpeed()
+	if state.customWalkSpeed ~= nil and state.customWalkSpeed >= 0 then
+		return state.customWalkSpeed
+	end
+	return DEFAULT_WALK_SPEED
+end
+
+local function getEffectiveClimbSpeed(h)
+	if state.customClimbSpeed ~= nil and state.customClimbSpeed >= 0 then
+		return state.customClimbSpeed
+	end
+	return DEFAULT_CLIMB_SPEED
+end
+
+local function clampMomentumToWalkSpeed(ch, h, r, maxWalkSpeed, keepUpVel)
+	local capSpeed = math.max(maxWalkSpeed or getNormalWalkSpeed(), 0)
+	pcall(function()
+		if h then
+			h.WalkSpeed = capSpeed
+		end
+		if ch then
+			for _, p in ipairs(ch:GetDescendants()) do
+				if p:IsA("BasePart") then
+					local v = p.AssemblyLinearVelocity
+					local horiz = Vector3.new(v.X, 0, v.Z)
+					if horiz.Magnitude > capSpeed then
+						horiz = horiz.Unit * capSpeed
+					end
+					local vy = keepUpVel and v.Y or math.min(v.Y, 0)
+					p.AssemblyLinearVelocity = Vector3.new(horiz.X, vy, horiz.Z)
+					p.AssemblyAngularVelocity = Vector3.zero
+				end
+			end
+		end
+		if r then
+			local v = r.AssemblyLinearVelocity
+			local horiz = Vector3.new(v.X, 0, v.Z)
+			if horiz.Magnitude > capSpeed then
+				horiz = horiz.Unit * capSpeed
+			end
+			local vy = keepUpVel and v.Y or math.min(v.Y, 0)
+			r.AssemblyLinearVelocity = Vector3.new(horiz.X, vy, horiz.Z)
+			r.AssemblyAngularVelocity = Vector3.zero
+		end
+	end)
+end
+
 local function getClimbAnimIdFromCharacter(ch)
 	if not ch then return nil end
 	local animate = ch:FindFirstChild("Animate")
@@ -186,7 +236,7 @@ local function stopClimbCustomAnimation()
 	end
 end
 
-local function syncClimbAnimation(ch, h, isMoving, isSideways)
+local function syncClimbAnimation(ch, h, isMoving, isSideways, animSpeedMult)
 	if not ch or not h then return end
 	local animator = h:FindFirstChildOfClass("Animator")
 	if not animator then return end
@@ -209,18 +259,19 @@ local function syncClimbAnimation(ch, h, isMoving, isSideways)
 		end
 	end
 
+	local spd = math.clamp(animSpeedMult or 1.0, 0.25, 3.0)
 	if isMoving then
 		if state.climbCustomTrack then
 			if not state.climbCustomTrack.IsPlaying then
-				pcall(function() state.climbCustomTrack:Play(0.12, 1, isSideways and 1.1 or 1.0) end)
+				pcall(function() state.climbCustomTrack:Play(0.12, 1, spd) end)
 			else
-				pcall(function() state.climbCustomTrack:AdjustSpeed(isSideways and 1.1 or 1.0) end)
+				pcall(function() state.climbCustomTrack:AdjustSpeed(spd) end)
 			end
 		else
 			for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do
 				local n = string.lower(tr.Name)
 				if string.find(n, "climb", 1, true) then
-					pcall(function() tr:AdjustSpeed(isSideways and 1.1 or 1.0) end)
+					pcall(function() tr:AdjustSpeed(spd) end)
 				end
 			end
 		end
@@ -259,11 +310,26 @@ local function getJump()
 end
 
 local function applyMoveStats()
-	local h = getHumanoid()
+	local ch, h, r = player.Character, getHumanoid(), getRoot()
 	if not h then return end
 	pcall(function()
-		if state.customWalkSpeed ~= nil and h.WalkSpeed < (state.customWalkSpeed - 1) then
-			h.WalkSpeed = state.customWalkSpeed
+		if state.climbAttached then
+			local targetClimb = getEffectiveClimbSpeed(h)
+			if math.abs(h.WalkSpeed - targetClimb) > 0.1 then
+				h.WalkSpeed = targetClimb
+			end
+		else
+			local normalWalk = getNormalWalkSpeed()
+			if state.customWalkSpeed ~= nil then
+				if math.abs(h.WalkSpeed - normalWalk) > 0.1 then
+					h.WalkSpeed = normalWalk
+				end
+			elseif h.WalkSpeed < (DEFAULT_WALK_SPEED - 1) then
+				h.WalkSpeed = DEFAULT_WALK_SPEED
+			end
+			if os.clock() < state.climbExitClampUntil then
+				clampMomentumToWalkSpeed(ch, h, r, normalWalk, true)
+			end
 		end
 		if state.customJumpVal ~= nil then
 			local cur = getJump()
@@ -486,6 +552,7 @@ end
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "TRE_HUB"
+gui.Enabled = true
 gui.ResetOnSpawn = false
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = playerGui
@@ -676,7 +743,7 @@ end
 
 local frame = Instance.new("Frame")
 frame.Name = "TRE_MAIN_FRAME"
-frame.Size = UDim2.fromOffset(255, 255)
+frame.Size = UDim2.fromOffset(255, 265)
 frame.Position = UDim2.new(0.5, -127, 0.25, 0)
 frame.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
 frame.Active = true
@@ -688,7 +755,7 @@ attachRainbow(frame, 2, 14)
 
 local extraFrame = Instance.new("Frame")
 extraFrame.Name = "TRE_EXTRA_FRAME"
-extraFrame.Size = UDim2.fromOffset(220, 255)
+extraFrame.Size = UDim2.fromOffset(220, 265)
 extraFrame.Position = UDim2.new(0.5, 136, 0.25, 0)
 extraFrame.BackgroundColor3 = Color3.fromRGB(24, 26, 38)
 extraFrame.Active = true
@@ -761,7 +828,7 @@ local function makePage(name, canvasH, vis)
 	return p
 end
 
-local movePage = makePage("MovePage", 230, true)
+local movePage = makePage("MovePage", 250, true)
 local playerPage = makePage("PlayerPage", 120, false)
 
 local function setActiveTab(isMove)
@@ -783,6 +850,7 @@ orb.TextSize = 13
 orb.Font = Enum.Font.GothamBold
 orb.TextColor3 = Color3.new(1, 1, 1)
 orb.Active = true
+orb.Visible = true
 orb.ZIndex = 50
 orb.Parent = gui
 makeCorner(orb, 999)
@@ -803,21 +871,22 @@ actions.antiFlingButton = antiFlingButton
 local floatButton = makeBtn(movePage, L.FLOAT .. ": " .. L.OFF, UDim2.fromOffset(229, 25), UDim2.fromOffset(10, 116), nil, 14, 11, true)
 local speedBox = makeTextBox(movePage, L.SPEED .. " (" .. DEFAULT_WALK_SPEED .. ")", UDim2.fromOffset(112, 25), UDim2.fromOffset(10, 144), 14, 11)
 local jumpBox = makeTextBox(movePage, L.JUMP .. " (" .. DEFAULT_JUMP_POWER .. ")", UDim2.fromOffset(111, 25), UDim2.fromOffset(128, 144), 14, 11)
-local openExtraFromMove = makeBtn(movePage, L.EXTRA_BTN, UDim2.fromOffset(229, 25), UDim2.fromOffset(10, 172), Color3.fromRGB(45, 110, 145), 14, 11, true)
+local climbSpeedBox = makeTextBox(movePage, L.CLIMB_SPEED .. " (" .. DEFAULT_CLIMB_SPEED .. ")", UDim2.fromOffset(229, 25), UDim2.fromOffset(10, 172), 14, 11)
+local openExtraFromMove = makeBtn(movePage, L.EXTRA_BTN, UDim2.fromOffset(229, 25), UDim2.fromOffset(10, 200), Color3.fromRGB(45, 110, 145), 14, 11, true)
 trackConn(openExtraFromMove.MouseButton1Click:Connect(function() extraFrame.Visible = not extraFrame.Visible end))
 
 bindDigitsOnlyBox(speedBox, function(digits)
 	if digits == "" then
 		state.customWalkSpeed = nil
 		local h = getHumanoid()
-		if h then pcall(function() h.WalkSpeed = DEFAULT_WALK_SPEED end) end
+		if h and not state.climbAttached then pcall(function() h.WalkSpeed = DEFAULT_WALK_SPEED end) end
 		return
 	end
 	local val = tonumber(digits)
 	if val then
 		state.customWalkSpeed = val
 		local h = getHumanoid()
-		if h then pcall(function() h.WalkSpeed = val end) end
+		if h and not state.climbAttached then pcall(function() h.WalkSpeed = val end) end
 	end
 end)
 
@@ -831,6 +900,25 @@ bindDigitsOnlyBox(jumpBox, function(digits)
 	if val then
 		state.customJumpVal = val
 		setJump(val)
+	end
+end)
+
+bindDigitsOnlyBox(climbSpeedBox, function(digits)
+	if digits == "" then
+		state.customClimbSpeed = nil
+		local h = getHumanoid()
+		if h and state.climbAttached then
+			pcall(function() h.WalkSpeed = DEFAULT_CLIMB_SPEED end)
+		end
+		return
+	end
+	local val = tonumber(digits)
+	if val then
+		state.customClimbSpeed = val
+		local h = getHumanoid()
+		if h and state.climbAttached then
+			pcall(function() h.WalkSpeed = val end)
+		end
 	end
 end)
 
@@ -951,7 +1039,7 @@ trackConn(Players.PlayerRemoving:Connect(function(remPlr)
 end))
 -- ====================================================
 
--- ==================== ANTI FLING SYSTEM (0% SOT CREATE) ====================
+-- ==================== ANTI FLING SYSTEM ====================
 local function isCreateMarker(inst)
 	return inst and (inst.Name == "Create" or inst.Name == "creator")
 end
@@ -1069,7 +1157,6 @@ local function stepAntiFling(ch, h, r)
 		state.antiFlingLastSafeSave = now
 	end
 
-	-- 1) Co Create / creator o bat ky dau trong character/humanoid -> dich chuyen 1 lan, triet tieu luc 1 lan roi tha
 	local creatorObj = findUnhandledCreate(ch, h)
 	if creatorObj then
 		triggerAntiFlingOnce(ch, h, r, now, creatorObj)
@@ -1078,13 +1165,11 @@ local function stepAntiFling(ch, h, r)
 
 	local linSpeed = r.AssemblyLinearVelocity.Magnitude
 
-	-- 2) Tran toc do toi da 600 stud/s (qua 600 bi can)
 	if linSpeed > ANTI_FLING_MAX_SPEED then
 		triggerAntiFlingOnce(ch, h, r, now, nil)
 		return
 	end
 
-	-- 3) Tang dot ngot trong khoang ngan thi chan; tang dan (0 -> 90 -> 200 -> 500) thi bo qua
 	local samples = state.antiFlingSamples
 	while #samples > 0 and (now - samples[1].t) > ANTI_FLING_BURST_WINDOW_SEC do
 		table.remove(samples, 1)
@@ -1098,7 +1183,6 @@ local function stepAntiFling(ch, h, r)
 	end
 	table.insert(samples, { t = now, speed = linSpeed })
 
-	-- 4) Luu vi tri an toan moi 0.5s, chi khi toc do <= 50 stud/s
 	if now >= state.antiFlingRecoverUntil and (now - state.antiFlingLastSafeSave) >= ANTI_FLING_SAFE_SAVE_INTERVAL then
 		state.antiFlingLastSafeSave = now
 		if linSpeed <= ANTI_FLING_SAFE_MAX_SPEED then
@@ -1234,12 +1318,13 @@ local function ensureClimbTruss()
 end
 
 local function resetWallWalkPose()
+	local wasAttached = state.climbAttached
 	state.climbAttached = false
 	state.climbIdleAnchorY = nil
 	state.climbSidePhase = 0
 	stopClimbCustomAnimation()
 	destroyClimbTruss()
-	local h = getHumanoid()
+	local ch, h, r = player.Character, getHumanoid(), getRoot()
 	if h then
 		pcall(function()
 			h.AutoRotate = true
@@ -1249,6 +1334,10 @@ local function resetWallWalkPose()
 			end
 		end)
 	end
+	if wasAttached then
+		state.climbExitClampUntil = os.clock() + 0.25
+		clampMomentumToWalkSpeed(ch, h, r, getNormalWalkSpeed(), false)
+	end
 end
 
 local function triggerClimbJumpDrop()
@@ -1257,11 +1346,16 @@ local function triggerClimbJumpDrop()
 	state.climbIdleAnchorY = nil
 	state.climbSidePhase = 0
 	state.climbReleaseUntil = os.clock() + 0.5
+	state.climbExitClampUntil = os.clock() + 0.25
 	stopClimbCustomAnimation()
 	destroyClimbTruss()
 
-	local h, r = getHumanoid(), getRoot()
+	local ch, h, r = player.Character, getHumanoid(), getRoot()
+	local normalWalk = getNormalWalkSpeed()
 	pcall(function()
+		if h then
+			h.WalkSpeed = normalWalk
+		end
 		if r then
 			local jumpBoost = 28
 			if h then
@@ -1271,8 +1365,12 @@ local function triggerClimbJumpDrop()
 					jumpBoost = math.clamp(math.sqrt(2 * workspace.Gravity * h.JumpHeight) * 0.85, 22, 72)
 				end
 			end
+			local dropHoriz = state.climbWallNormal * math.min(14, normalWalk)
+			if dropHoriz.Magnitude > normalWalk then
+				dropHoriz = dropHoriz.Unit * normalWalk
+			end
 			r.CFrame = r.CFrame + state.climbWallNormal * 0.45
-			r.AssemblyLinearVelocity = state.climbWallNormal * 14 + Vector3.new(0, jumpBoost, 0)
+			r.AssemblyLinearVelocity = Vector3.new(dropHoriz.X, jumpBoost, dropHoriz.Z)
 			r.AssemblyAngularVelocity = Vector3.zero
 		end
 		if h then
@@ -1281,6 +1379,7 @@ local function triggerClimbJumpDrop()
 			h:ChangeState(Enum.HumanoidStateType.Jumping)
 		end
 	end)
+	clampMomentumToWalkSpeed(ch, h, r, normalWalk, true)
 end
 
 local function bindClimbJumpListener(h)
@@ -1416,9 +1515,9 @@ local function stepWallWalk(ch, h, r, dt)
 	local moveDir = h.MoveDirection
 	local flatMove = Vector3.new(moveDir.X, 0, moveDir.Z)
 	local isMoving = flatMove.Magnitude > 0.08
-	local baseSpeed = (state.customWalkSpeed ~= nil and state.customWalkSpeed > 0) and state.customWalkSpeed or ((h.WalkSpeed > 0) and h.WalkSpeed or DEFAULT_WALK_SPEED)
-	local sideSpeed = baseSpeed * SIDEWAYS_SPEED_MULT
-	local vertBaseSpeed = math.max(baseSpeed * 0.9, 14)
+	local climbSpeed = getEffectiveClimbSpeed(h)
+	local sideSpeed = climbSpeed * SIDEWAYS_SPEED_MULT
+	local vertBaseSpeed = climbSpeed
 
 	local vel = Vector3.zero
 	local targetY = r.Position.Y
@@ -1453,7 +1552,7 @@ local function stepWallWalk(ch, h, r, dt)
 
 		if isSideways and math.abs(verticalIntent) < 0.25 then
 			state.climbSidePhase += dt * (sideSpeed * 0.75)
-			vertVel = math.cos(state.climbSidePhase) * math.min(vertBaseSpeed * 0.5, 8.5)
+			vertVel = math.cos(state.climbSidePhase) * math.min(vertBaseSpeed * 0.35, 8.5)
 		else
 			state.climbSidePhase = 0
 		end
@@ -1499,6 +1598,7 @@ local function stepWallWalk(ch, h, r, dt)
 	if blendedLook.Magnitude > 0.01 then blendedLook = blendedLook.Unit else blendedLook = faceDir end
 
 	pcall(function()
+		h.WalkSpeed = climbSpeed
 		h.AutoRotate = false
 		h.PlatformStand = false
 		if h:GetState() ~= Enum.HumanoidStateType.Climbing then
@@ -1515,7 +1615,8 @@ local function stepWallWalk(ch, h, r, dt)
 		r.AssemblyAngularVelocity = Vector3.zero
 	end)
 
-	syncClimbAnimation(ch, h, isMoving, isSideways)
+	local animMult = (climbSpeed / DEFAULT_CLIMB_SPEED) * (isSideways and 1.1 or 1.0)
+	syncClimbAnimation(ch, h, isMoving, isSideways, animMult)
 end
 
 function actions.toggleWallWalk()
@@ -1660,7 +1761,7 @@ for dir, btn in pairs({ UP = upButton, DOWN = downButton }) do
 		end
 	end))
 	trackConn(UIS.InputEnded:Connect(function(inp)
-		if inp == activeMenuInput and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1) then
+		if inp == activeMenuInput and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType.MouseButton1) then
 			activeMenuInput = nil
 			setD(false)
 		end
@@ -2103,12 +2204,10 @@ end))
 trackConn(UIS.InputEnded:Connect(function(inp)
 	if orbDragging and (inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1) then
 		orbDragging = false
+		if not orbMoved then
+			toggleMainMenu()
+		end
 		task.delay(0.08, function() orbMoved = false end)
-	end
-end))
-trackConn(orb.MouseButton1Click:Connect(function()
-	if not orbMoved then
-		toggleMainMenu()
 	end
 end))
 
