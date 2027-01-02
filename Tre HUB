@@ -19,7 +19,7 @@ local LANGS = {
 		ON = "BẬT", OFF = "TẮT", ACTIVE_TAG = " [ĐANG BẬT]",
 		TAB_MOVE = "DI CHUYỂN", TAB_PLAYER = "NGƯỜI CHƠI",
 		EXTRA_BTN = "CHỨC NĂNG PHỤ", EXTRA_TITLE = "CHỨC NĂNG PHỤ",
-		NOCLIP = "XUYÊN TƯỜNG", NOCLIP_LOCK = "XUYÊN TƯỜNG: BẬT (KHÓA)", NOCLIP_NO_OFF = "ĐANG ĐỘ KIẾP - KO THỂ TẮT",
+		NOCLIP = "XUYÊN TƯỜNG",
 		WALL_WALK = "LEO TƯỜNG",
 		ESP = "ESP NGƯỜI CHƠI",
 		ANTI_FLING = "CHỐNG FLING",
@@ -30,17 +30,13 @@ local LANGS = {
 		TARGET = "MỤC TIÊU: ", NO_TARGET = "CHƯA CHỌN",
 		PLAYER_LIST = "DS NGƯỜI CHƠI", SPY = "RÌNH MÒ", TP = "DỊCH CHUYỂN", CANCEL = "HỦY", PICK = "CHỌN",
 		SAVE_POS = "LƯU VỊ TRÍ", SAVED = "ĐÃ LƯU!", GO_POS = "VỀ VỊ TRÍ",
-		FLING_TARGETS = "MỤC TIÊU ĐỘ KIẾP", FLING_FORCE = "LỰC ĐỘ KIẾP: ",
-		FLING = "ĐỘ KIẾP", FLING_STATUS = "ĐANG ĐỘ KIẾP: ", FLING_NONE = "KHÔNG CÓ",
-		FLING_PEOPLE = " NGƯỜI", FLING_WAIT = "ĐANG CHỜ MỤC TIÊU...",
-		SELECT_ALL = "TẤT CẢ", CLEAR_ALL = "BỎ CHỌN",
 		CLOSE_TITLE = "TẮT TRE HUB?", YES = "CÓ", NO = "KHÔNG",
 	},
 	en = {
 		ON = "ON", OFF = "OFF", ACTIVE_TAG = " [ON]",
 		TAB_MOVE = "MOVEMENT", TAB_PLAYER = "PLAYERS",
 		EXTRA_BTN = "EXTRA TOOLS", EXTRA_TITLE = "EXTRA TOOLS",
-		NOCLIP = "NOCLIP", NOCLIP_LOCK = "NOCLIP: ON (LOCKED)", NOCLIP_NO_OFF = "FLINGING - CAN'T OFF",
+		NOCLIP = "NOCLIP",
 		WALL_WALK = "WALL CLIMB",
 		ESP = "PLAYER ESP",
 		ANTI_FLING = "ANTI FLING",
@@ -51,17 +47,13 @@ local LANGS = {
 		TARGET = "TARGET: ", NO_TARGET = "NONE",
 		PLAYER_LIST = "PLAYER LIST", SPY = "SPY", TP = "TELEPORT", CANCEL = "CANCEL", PICK = "PICK",
 		SAVE_POS = "SAVE POS", SAVED = "SAVED!", GO_POS = "GO BACK",
-		FLING_TARGETS = "FLING TARGETS", FLING_FORCE = "FLING FORCE: ",
-		FLING = "FLING", FLING_STATUS = "FLINGING: ", FLING_NONE = "NONE",
-		FLING_PEOPLE = " PLAYERS", FLING_WAIT = "WAITING TARGET...",
-		SELECT_ALL = "ALL", CLEAR_ALL = "CLEAR",
 		CLOSE_TITLE = "CLOSE TRE HUB?", YES = "YES", NO = "NO",
 	},
 	fr = {
 		ON = "ON", OFF = "OFF", ACTIVE_TAG = " [ACTIF]",
 		TAB_MOVE = "MOUVEMENT", TAB_PLAYER = "JOUEURS",
 		EXTRA_BTN = "OUTILS EXTRA", EXTRA_TITLE = "OUTILS EXTRA",
-		NOCLIP = "NOCLIP", NOCLIP_LOCK = "NOCLIP: ON (BLOQUÉ)", NOCLIP_NO_OFF = "EN COURS - IMPOSSIBLE",
+		NOCLIP = "NOCLIP",
 		WALL_WALK = "ESCALADE",
 		ESP = "ESP JOUEURS",
 		ANTI_FLING = "ANTI FLING",
@@ -72,10 +64,6 @@ local LANGS = {
 		TARGET = "CIBLE: ", NO_TARGET = "AUCUNE",
 		PLAYER_LIST = "LISTE JOUEURS", SPY = "ESPION", TP = "TÉLÉPORTER", CANCEL = "ANNULER", PICK = "CHOISIR",
 		SAVE_POS = "SAUVER POS", SAVED = "SAUVÉ !", GO_POS = "RETOUR POS",
-		FLING_TARGETS = "CIBLES FLING", FLING_FORCE = "FORCE FLING: ",
-		FLING = "FLING", FLING_STATUS = "EN COURS: ", FLING_NONE = "AUCUNE",
-		FLING_PEOPLE = " JOUEURS", FLING_WAIT = "ATTENTE CIBLE...",
-		SELECT_ALL = "TOUS", CLEAR_ALL = "EFFACER",
 		CLOSE_TITLE = "FERMER TRE HUB?", YES = "OUI", NO = "NON",
 	}
 }
@@ -96,10 +84,9 @@ local L = LANGS[detectLangFast()] or LANGS.vi
 local DEFAULT_WALK_SPEED = 16
 local DEFAULT_JUMP_POWER = 50
 local DEFAULT_JUMP_HEIGHT = 7.2
-local DEFAULT_FLOAT_SPEED, DEFAULT_FLING_FORCE, MAX_FLING_FORCE = 20, 2500, 10000
+local DEFAULT_FLOAT_SPEED = 20
 local FADE_OUT_TIME = 0.6
 local MAX_SHARDS, SHARD_LIFETIME = 70, 4.5
-local FLING_SWITCH_INTERVAL = 5.0
 
 local ANTI_FLING_SAFE_SAVE_INTERVAL = 0.5
 local ANTI_FLING_SAFE_MAX_SPEED = 50
@@ -107,7 +94,6 @@ local ANTI_FLING_BURST_WINDOW_SEC = 0.25
 local ANTI_FLING_BURST_JUMP_THRESHOLD = 220
 local ANTI_FLING_MAX_SPEED = 600
 
--- Khoang cach an toan 0.7 - 1 stud
 local CLIMB_SAFE_MIN = 0.7
 local CLIMB_SAFE_MAX = 1.0
 local CLIMB_SAFE_TARGET = 0.85
@@ -116,7 +102,6 @@ local STRAIGHT_COS_20 = math.cos(math.rad(20))
 local IDLE_FALL_SPEED = 0
 
 local state = {
-	flingForce = DEFAULT_FLING_FORCE,
 	noclipOn = false,
 	wallWalkOn = false,
 	espOn = false,
@@ -126,24 +111,13 @@ local state = {
 	antiFlingRecoverUntil = 0,
 	antiFlingSamples = {},
 	antiFlingHandledCreators = setmetatable({}, { __mode = "k" }),
+	antiFlingCharAddedConn = nil,
 	isCleanedUp = false,
 	isShattering = false,
 	rainbowAngle = 0,
 	customWalkSpeed = nil,
 	customJumpVal = nil,
 	selectedPlayer = nil,
-	selectedFlingPlayers = {},
-	flingOn = false,
-	flingToken = 0,
-	flingReturnCFrame = nil,
-	flingAngle = 0,
-	flingSpinAttachment = nil,
-	flingAngularVelocity = nil,
-	flingCamActive = false,
-	flingSkipUntil = {},
-	flingPrevSpeeds = {},
-	flingTargetIdx = 0,
-	activeFlingTarget = nil,
 	permTpOn = false,
 	teleporting = false,
 	teleportReturnCFrame = nil,
@@ -519,10 +493,11 @@ gui.Parent = playerGui
 local actions = {}
 
 local function refreshAllActiveIndicators()
-	if actions.updateNoclipButtonUI then actions.updateNoclipButtonUI() end
+	if actions.noclipButton then setToggle(actions.noclipButton, L.NOCLIP, state.noclipOn) end
 	if actions.wallWalkButton then setToggle(actions.wallWalkButton, L.WALL_WALK, state.wallWalkOn) end
 	if actions.espButton then setToggle(actions.espButton, L.ESP, state.espOn) end
 	if actions.antiFlingButton then setToggle(actions.antiFlingButton, L.ANTI_FLING, state.antiFlingOn) end
+	setPinnedActiveVisual("NOCLIP", state.noclipOn)
 	setPinnedActiveVisual("WALL_WALK", state.wallWalkOn)
 	setPinnedActiveVisual("ESP", state.espOn)
 	setPinnedActiveVisual("ANTI_FLING", state.antiFlingOn)
@@ -532,7 +507,6 @@ local function refreshAllActiveIndicators()
 	setPinnedActiveVisual("DOWN", state.floatDown, Color3.fromRGB(90, 55, 75))
 	setPinnedActiveVisual("SPY", state.permTpOn)
 	setPinnedActiveVisual("TP", state.teleporting, Color3.fromRGB(50, 95, 145))
-	setPinnedActiveVisual("FLING", state.flingOn)
 end
 
 local function createPinnedAction(id, labelText, opts)
@@ -787,8 +761,8 @@ local function makePage(name, canvasH, vis)
 	return p
 end
 
-local movePage = makePage("MovePage", 265, true)
-local playerPage = makePage("PlayerPage", 230, false)
+local movePage = makePage("MovePage", 230, true)
+local playerPage = makePage("PlayerPage", 120, false)
 
 local function setActiveTab(isMove)
 	movePage.Visible, playerPage.Visible = isMove, not isMove
@@ -815,6 +789,8 @@ makeCorner(orb, 999)
 attachRainbow(orb, 2.5)
 
 local noclipButton = makeBtn(movePage, L.NOCLIP .. ": " .. L.OFF, UDim2.fromOffset(229, 25), UDim2.fromOffset(10, 4), nil, 14, 11, true)
+actions.noclipButton = noclipButton
+
 local wallWalkButton = makeBtn(movePage, L.WALL_WALK .. ": " .. L.OFF, UDim2.fromOffset(229, 25), UDim2.fromOffset(10, 32), nil, 14, 11, true)
 actions.wallWalkButton = wallWalkButton
 
@@ -970,16 +946,16 @@ trackConn(Players.PlayerRemoving:Connect(function(remPlr)
 	removePlayerEsp(remPlr)
 	if state.selectedPlayer == remPlr then
 		state.selectedPlayer = nil
-		updateTargetLabel()
-	end
-	if state.selectedFlingPlayers[remPlr] then
-		state.selectedFlingPlayers[remPlr] = nil
-		updateFlingSummary()
+		if actions.updateTargetLabel then actions.updateTargetLabel() end
 	end
 end))
 -- ====================================================
 
--- ==================== ANTI FLING SYSTEM ====================
+-- ==================== ANTI FLING SYSTEM (0% SOT CREATE) ====================
+local function isCreateMarker(inst)
+	return inst and (inst.Name == "Create" or inst.Name == "creator")
+end
+
 local function resetAntiFlingTracking(r, now)
 	local tNow = now or os.clock()
 	table.clear(state.antiFlingSamples)
@@ -992,11 +968,19 @@ local function resetAntiFlingTracking(r, now)
 	end
 end
 
-local function findUnhandledCreateInHumanoid(h)
-	if not h then return nil end
-	for _, child in ipairs(h:GetChildren()) do
-		if (child.Name == "Create" or child.Name == "creator") and not state.antiFlingHandledCreators[child] then
-			return child
+local function findUnhandledCreate(ch, h)
+	if h then
+		for _, child in ipairs(h:GetDescendants()) do
+			if isCreateMarker(child) and not state.antiFlingHandledCreators[child] then
+				return child
+			end
+		end
+	end
+	if ch then
+		for _, desc in ipairs(ch:GetDescendants()) do
+			if isCreateMarker(desc) and not state.antiFlingHandledCreators[desc] then
+				return desc
+			end
 		end
 	end
 	return nil
@@ -1007,9 +991,7 @@ local function clearFlingForcesOnCharacter(ch, h, r)
 		if ch then
 			for _, obj in ipairs(ch:GetDescendants()) do
 				if obj:IsA("BodyMover") or obj:IsA("LinearVelocity") or obj:IsA("AngularVelocity") or obj:IsA("VectorForce") or obj:IsA("BodyForce") or obj:IsA("BodyThrust") or obj:IsA("RocketPropulsion") then
-					if obj.Name ~= "TRE_SPIN_AV" then
-						obj:Destroy()
-					end
+					obj:Destroy()
 				end
 			end
 		end
@@ -1057,12 +1039,27 @@ local function triggerAntiFlingOnce(ch, h, r, now, creatorObj)
 	state.antiFlingRecoverUntil = now + 0.35
 end
 
+local function bindAntiFlingCharacterWatcher(ch)
+	if state.antiFlingCharAddedConn then
+		state.antiFlingCharAddedConn:Disconnect()
+		state.antiFlingCharAddedConn = nil
+	end
+	if not ch then return end
+	state.antiFlingCharAddedConn = trackConn(ch.DescendantAdded:Connect(function(desc)
+		if not state.antiFlingOn or state.isCleanedUp then return end
+		if isCreateMarker(desc) and not state.antiFlingHandledCreators[desc] then
+			local curCh = player.Character
+			local curH = getHumanoid()
+			local curR = getRoot()
+			if curCh and curH and curR then
+				triggerAntiFlingOnce(curCh, curH, curR, os.clock(), desc)
+			end
+		end
+	end))
+end
+
 local function stepAntiFling(ch, h, r)
 	if not state.antiFlingOn or state.isCleanedUp or not ch or not h or not r then
-		return
-	end
-	if state.flingOn then
-		resetAntiFlingTracking(r)
 		return
 	end
 
@@ -1072,8 +1069,8 @@ local function stepAntiFling(ch, h, r)
 		state.antiFlingLastSafeSave = now
 	end
 
-	-- 1) Co Create / creator trong Humanoid -> du 0 stud cung dich chuyen 1 lan, triet tieu luc 1 lan roi tha
-	local creatorObj = findUnhandledCreateInHumanoid(h)
+	-- 1) Co Create / creator o bat ky dau trong character/humanoid -> dich chuyen 1 lan, triet tieu luc 1 lan roi tha
+	local creatorObj = findUnhandledCreate(ch, h)
 	if creatorObj then
 		triggerAntiFlingOnce(ch, h, r, now, creatorObj)
 		return
@@ -1122,7 +1119,12 @@ function actions.toggleAntiFling()
 		state.antiFlingSafeCFrame = ch and ch:GetPivot() or nil
 		state.antiFlingRecoverUntil = 0
 		resetAntiFlingTracking(r, now)
+		bindAntiFlingCharacterWatcher(ch)
 	else
+		if state.antiFlingCharAddedConn then
+			state.antiFlingCharAddedConn:Disconnect()
+			state.antiFlingCharAddedConn = nil
+		end
 		state.antiFlingSafeCFrame = nil
 		state.antiFlingLastSafeSave = 0
 		state.antiFlingRecoverUntil = 0
@@ -1174,7 +1176,7 @@ local function updateFloatSlidersVis(vis)
 end
 
 local function shouldNoclip()
-	return state.noclipOn or state.flingOn or state.permTpOn
+	return state.noclipOn or state.permTpOn
 end
 
 local function setNoclip(en)
@@ -1198,26 +1200,10 @@ local function setNoclip(en)
 	state.lastNoclipApplied = targetState
 end
 
-local function updateNoclipButtonUI()
-	if state.flingOn then
-		noclipButton.Text = L.NOCLIP_LOCK
-		noclipButton.BackgroundColor3 = Color3.fromRGB(35, 110, 75)
-		setPinnedActiveVisual("NOCLIP", true)
-	else
-		setToggle(noclipButton, L.NOCLIP, state.noclipOn)
-		setPinnedActiveVisual("NOCLIP", state.noclipOn)
-	end
-end
-actions.updateNoclipButtonUI = updateNoclipButtonUI
-
 function actions.toggleNoclip()
-	if state.flingOn then
-		noclipButton.Text = L.NOCLIP_NO_OFF
-		task.delay(0.9, function() if not state.isCleanedUp and noclipButton.Parent then updateNoclipButtonUI() end end)
-		return
-	end
 	state.noclipOn = not state.noclipOn
-	updateNoclipButtonUI()
+	setToggle(noclipButton, L.NOCLIP, state.noclipOn)
+	setPinnedActiveVisual("NOCLIP", state.noclipOn)
 	state.lastNoclipApplied = nil
 	setNoclip(shouldNoclip())
 end
@@ -1396,7 +1382,7 @@ local function findWallForClimb(ch, h, r)
 end
 
 local function stepWallWalk(ch, h, r, dt)
-	if not state.wallWalkOn or state.flingOn or state.permTpOn or not ch or not h or not r then
+	if not state.wallWalkOn or state.permTpOn or not ch or not h or not r then
 		if state.climbAttached then resetWallWalkPose() end
 		return
 	end
@@ -1682,30 +1668,16 @@ for dir, btn in pairs({ UP = upButton, DOWN = downButton }) do
 end
 
 local selectedLabel = makeLbl(playerPage, L.TARGET .. L.NO_TARGET, UDim2.new(1, -20, 0, 18), UDim2.fromOffset(10, 4), 14, 11, Color3.fromRGB(200, 220, 240))
-local playerListButton = makeBtn(playerPage, L.PLAYER_LIST, UDim2.fromOffset(135, 28), UDim2.fromOffset(10, 24), nil, 14, 11, true)
-local permTpButton = makeBtn(playerPage, L.SPY, UDim2.fromOffset(88, 28), UDim2.fromOffset(151, 24), nil, 14, 10, true)
+local playerListButton = makeBtn(playerPage, L.PLAYER_LIST, UDim2.fromOffset(135, 28), UDim2.fromOffset(10, 26), nil, 14, 11, true)
+local permTpButton = makeBtn(playerPage, L.SPY, UDim2.fromOffset(88, 28), UDim2.fromOffset(151, 26), nil, 14, 10, true)
+local openExtraFromPlayer = makeBtn(playerPage, L.EXTRA_BTN, UDim2.fromOffset(229, 28), UDim2.fromOffset(10, 60), Color3.fromRGB(45, 110, 145), 14, 11, true)
+trackConn(openExtraFromPlayer.MouseButton1Click:Connect(function() extraFrame.Visible = not extraFrame.Visible end))
+
 local function setPermTpVis(st, txt)
 	permTpButton.Text = txt or (st and (L.SPY .. L.ACTIVE_TAG) or L.SPY)
 	permTpButton.BackgroundColor3 = st and Color3.fromRGB(45, 175, 105) or Color3.fromRGB(55, 65, 90)
 	setPinnedActiveVisual("SPY", st)
 end
-
-local flingSelectBtn = makeBtn(playerPage, L.FLING_TARGETS .. " (0)", UDim2.fromOffset(229, 28), UDim2.fromOffset(10, 56), nil, 14, 11, true)
-local openExtraFromPlayer = makeBtn(playerPage, L.EXTRA_BTN, UDim2.fromOffset(229, 26), UDim2.fromOffset(10, 88), Color3.fromRGB(45, 110, 145), 14, 11, true)
-trackConn(openExtraFromPlayer.MouseButton1Click:Connect(function() extraFrame.Visible = not extraFrame.Visible end))
-
-local flingForceLabel = makeLbl(playerPage, L.FLING_FORCE .. DEFAULT_FLING_FORCE, UDim2.fromOffset(229, 16), UDim2.fromOffset(10, 118), 14, 10)
-createSlider(playerPage, 10, 229, 136, 500, MAX_FLING_FORCE, DEFAULT_FLING_FORCE, 1, function(v)
-	state.flingForce = v
-	flingForceLabel.Text = L.FLING_FORCE .. v
-	if state.flingAngularVelocity and state.flingAngularVelocity.Parent then
-		state.flingAngularVelocity.AngularVelocity = Vector3.new(0, math.clamp(state.flingForce * 0.04, 25, 320), 0)
-	end
-end)
-
-local flingToggleBtn = makeBtn(playerPage, L.FLING .. ": " .. L.OFF, UDim2.fromOffset(229, 26), UDim2.fromOffset(10, 150), nil, 14, 10, true)
-local flingStatusLabel = makeLbl(playerPage, L.FLING_STATUS .. L.FLING_NONE, UDim2.fromOffset(229, 16), UDim2.fromOffset(10, 180), 14, 10, Color3.fromRGB(185, 205, 225))
-playerPage.CanvasSize = UDim2.new(0, 0, 0, 202)
 
 attachPlusBadge(noclipButton, "NOCLIP", L.NOCLIP, {
 	w = 114, h = 34, pos = UDim2.fromScale(0.5, 0.36),
@@ -1757,28 +1729,11 @@ attachPlusBadge(goPosBtn, "GO_POS", L.GO_POS, {
 	w = 104, h = 34, pos = UDim2.fromScale(0.5, 0.56),
 	onClick = function() actions.triggerGoPos() end,
 })
-attachPlusBadge(flingToggleBtn, "FLING", L.FLING, {
-	w = 112, h = 34, pos = UDim2.fromScale(0.5, 0.62),
-	onClick = function() actions.toggleFling() end,
-})
-
-local function getFlingTargets()
-	local t = {}
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= player and state.selectedFlingPlayers[p] then table.insert(t, p) end
-	end
-	return t
-end
-
-local function updateFlingSummary()
-	local o = getFlingTargets()
-	flingSelectBtn.Text = L.FLING_TARGETS .. " (" .. #o .. ")"
-	flingStatusLabel.Text = (#o == 0 and (L.FLING_STATUS .. L.FLING_NONE)) or (#o == 1 and (L.FLING .. ": @" .. o[1].Name) or (L.FLING .. ": " .. #o .. L.FLING_PEOPLE))
-end
 
 local function updateTargetLabel()
 	selectedLabel.Text = (state.selectedPlayer and state.selectedPlayer.Parent == Players) and (L.TARGET .. "@" .. state.selectedPlayer.Name) or (L.TARGET .. L.NO_TARGET)
 end
+actions.updateTargetLabel = updateTargetLabel
 
 local function makeSubPanel(name, size, pos, z, titleTxt)
 	local p = Instance.new("Frame")
@@ -1802,11 +1757,6 @@ end
 local playerPanel, panelClose = makeSubPanel("PlayerList", UDim2.fromOffset(260, 280), UDim2.new(0.5, -130, 0.5, -140), 15, L.PLAYER_LIST)
 local playerScroll, playerLayout = makeListBox(playerPanel, UDim2.fromOffset(10, 42), -50)
 
-local flingPanel, flingPanelClose = makeSubPanel("FlingSelectList", UDim2.fromOffset(270, 295), UDim2.new(0.5, -135, 0.5, -147), 15, L.FLING_TARGETS)
-local selectAllFlingBtn = makeBtn(flingPanel, L.SELECT_ALL, UDim2.new(0.5, -13, 0, 26), UDim2.fromOffset(10, 38), Color3.fromRGB(45, 130, 90), 16, 12, true)
-local clearAllFlingBtn = makeBtn(flingPanel, L.CLEAR_ALL, UDim2.new(0.5, -13, 0, 26), UDim2.new(0.5, 3, 0, 38), Color3.fromRGB(130, 60, 60), 16, 12, true)
-local flingScroll, flingLayout = makeListBox(flingPanel, UDim2.fromOffset(10, 70), -76)
-
 local function refreshPlayerList()
 	if state.isCleanedUp then return end
 	for _, i in ipairs(playerScroll:GetChildren()) do if i:IsA("TextButton") then i:Destroy() end end
@@ -1823,36 +1773,7 @@ local function refreshPlayerList()
 	playerScroll.CanvasSize = UDim2.new(0, 0, 0, playerLayout.AbsoluteContentSize.Y + 10)
 end
 
-local function refreshFlingList()
-	if state.isCleanedUp then return end
-	for _, i in ipairs(flingScroll:GetChildren()) do if i:IsA("TextButton") then i:Destroy() end end
-	for _, t in ipairs(Players:GetPlayers()) do
-		if t ~= player then
-			local pk = state.selectedFlingPlayers[t] == true
-			local row = makeBtn(flingScroll, (pk and "[X] " or "[ ] ") .. t.DisplayName .. " (@" .. t.Name .. ")", UDim2.new(1, -10, 0, 34), UDim2.fromOffset(0, 0), pk and Color3.fromRGB(45, 130, 90) or Color3.fromRGB(55, 65, 90), 17, 13)
-			trackConn(row.MouseButton1Click:Connect(function()
-				state.selectedFlingPlayers[t] = (t.Parent == Players) and (not state.selectedFlingPlayers[t]) or nil
-				updateFlingSummary()
-				refreshFlingList()
-			end))
-		end
-	end
-	flingScroll.CanvasSize = UDim2.new(0, 0, 0, flingLayout.AbsoluteContentSize.Y + 10)
-end
-
-trackConn(selectAllFlingBtn.MouseButton1Click:Connect(function()
-	for _, t in ipairs(Players:GetPlayers()) do if t ~= player then state.selectedFlingPlayers[t] = true end end
-	updateFlingSummary()
-	refreshFlingList()
-end))
-trackConn(clearAllFlingBtn.MouseButton1Click:Connect(function()
-	table.clear(state.selectedFlingPlayers)
-	updateFlingSummary()
-	refreshFlingList()
-end))
-trackConn(flingSelectBtn.MouseButton1Click:Connect(function() playerPanel.Visible = false; refreshFlingList(); flingPanel.Visible = true end))
-trackConn(flingPanelClose.MouseButton1Click:Connect(function() flingPanel.Visible = false end))
-trackConn(playerListButton.MouseButton1Click:Connect(function() flingPanel.Visible = false; refreshPlayerList(); playerPanel.Visible = true end))
+trackConn(playerListButton.MouseButton1Click:Connect(function() refreshPlayerList(); playerPanel.Visible = true end))
 trackConn(panelClose.MouseButton1Click:Connect(function() playerPanel.Visible = false end))
 
 local function setPermanentTp(en)
@@ -1919,55 +1840,6 @@ end
 trackConn(permTpButton.MouseButton1Click:Connect(actions.toggleSpy))
 trackConn(teleportButton.MouseButton1Click:Connect(actions.triggerTeleport))
 
-local function restoreFlingCam()
-	camera = workspace.CurrentCamera
-	if camera and state.flingCamActive then
-		state.flingCamActive = false
-		pcall(function()
-			camera.CameraType = Enum.CameraType.Custom
-			local h = getHumanoid()
-			if h then camera.CameraSubject = h end
-		end)
-	end
-end
-
-local function stopFlingSpin()
-	if state.flingAngularVelocity then state.flingAngularVelocity:Destroy(); state.flingAngularVelocity = nil end
-	if state.flingSpinAttachment then state.flingSpinAttachment:Destroy(); state.flingSpinAttachment = nil end
-end
-
-local function returnFromFling()
-	local sv = state.flingReturnCFrame
-	state.flingReturnCFrame, state.activeFlingTarget = nil, nil
-	stopFlingSpin()
-	restoreFlingCam()
-	local ch = player.Character
-	if ch and ch.Parent and sv then pcall(function() ch:PivotTo(sv) end) end
-	zeroCharacterMomentum()
-	state.lastNoclipApplied = nil
-	setNoclip(shouldNoclip())
-end
-
-local function stopAllFling(shRet)
-	state.flingToken += 1
-	state.flingOn = false
-	state.noclipOn = false
-	updateNoclipButtonUI()
-	restoreFlingCam()
-	setToggle(flingToggleBtn, L.FLING, false)
-	setPinnedActiveVisual("FLING", false)
-	if shRet then
-		returnFromFling()
-	else
-		state.activeFlingTarget, state.flingReturnCFrame = nil, nil
-		stopFlingSpin()
-		zeroCharacterMomentum()
-		state.lastNoclipApplied = nil
-		setNoclip(shouldNoclip())
-	end
-	updateFlingSummary()
-end
-
 function actions.triggerSavePos()
 	if player.Character then
 		state.savedCheckpoint = player.Character:GetPivot()
@@ -1978,13 +1850,11 @@ end
 
 function actions.triggerGoPos()
 	if not player.Character or not state.savedCheckpoint then return end
-	if state.flingOn then stopAllFling(false) end
 	if state.teleporting then
 		state.teleportToken += 1
 		state.teleportReturnCFrame, state.teleporting, teleportButton.Text = nil, false, L.TP
 		setPinnedActiveVisual("TP", false, Color3.fromRGB(50, 95, 145))
 	end
-	stopFlingSpin()
 	zeroCharacterMomentum()
 	player.Character:PivotTo(state.savedCheckpoint)
 	zeroCharacterMomentum()
@@ -2007,95 +1877,11 @@ local function getTargetRoot(tp)
 	return (tr and tr.Parent) and tr or nil
 end
 
-local function isTargetFlungAway(tp, tr)
-	if not tp or not tr then return true end
-	local now = os.clock()
-	if (state.flingSkipUntil[tp] or 0) > now then return true end
-	local spd = tr.AssemblyLinearVelocity.Magnitude
-	local prev = state.flingPrevSpeeds[tp]
-	state.flingPrevSpeeds[tp] = spd
-	if (prev ~= nil and prev <= 75 and spd >= 160) or spd >= 180 then
-		state.flingSkipUntil[tp] = now + 2.5
-		state.flingPrevSpeeds[tp] = nil
-		return true
-	end
-	return false
-end
-
-function actions.toggleFling()
-	if state.flingOn then stopAllFling(true); return end
-	if #getFlingTargets() == 0 then
-		flingToggleBtn.Text = L.NO_TARGET
-		task.delay(1.2, function() if not state.isCleanedUp and not state.flingOn then setToggle(flingToggleBtn, L.FLING, false) end end)
-		return
-	end
-	if state.permTpOn then setPermanentTp(false) end
-	stopAllFling(false)
-	if player.Character then state.flingReturnCFrame = player.Character:GetPivot() end
-	state.flingToken += 1
-	local tok = state.flingToken
-	state.flingOn = true
-	state.noclipOn = true
-	updateNoclipButtonUI()
-	state.lastNoclipApplied = nil
-	setNoclip(true)
-	setToggle(flingToggleBtn, L.FLING, true)
-	setPinnedActiveVisual("FLING", true)
-	table.clear(state.flingSkipUntil)
-	table.clear(state.flingPrevSpeeds)
-	state.flingTargetIdx = 0
-
-	task.spawn(function()
-		local currentTarget = nil
-		local switchedAt = 0
-		while not state.isCleanedUp and state.flingOn and tok == state.flingToken do
-			local list = getFlingTargets()
-			if #list == 0 then break end
-			local now = os.clock()
-			local needSwitch = false
-			if not currentTarget or currentTarget.Parent ~= Players or not state.selectedFlingPlayers[currentTarget] then
-				needSwitch = true
-			else
-				local ctr = getTargetRoot(currentTarget)
-				if not ctr or isTargetFlungAway(currentTarget, ctr) then
-					needSwitch = true
-				elseif #list > 1 and (now - switchedAt) >= FLING_SWITCH_INTERVAL then
-					needSwitch = true
-				end
-			end
-
-			if needSwitch then
-				local chosen = nil
-				for step = 1, #list do
-					local idx = ((state.flingTargetIdx + step - 1) % #list) + 1
-					local cand = list[idx]
-					local tr = getTargetRoot(cand)
-					if tr and not isTargetFlungAway(cand, tr) then
-						chosen = cand
-						state.flingTargetIdx = idx
-						break
-					end
-				end
-				currentTarget = chosen
-				switchedAt = now
-				if currentTarget then
-					local tr = getTargetRoot(currentTarget)
-					state.flingPrevSpeeds[currentTarget] = tr and tr.AssemblyLinearVelocity.Magnitude or 0
-				end
-			end
-
-			state.activeFlingTarget = currentTarget
-			if not currentTarget then restoreFlingCam() end
-			flingStatusLabel.Text = currentTarget and (L.FLING .. ": @" .. currentTarget.Name) or L.FLING_WAIT
-			task.wait(0.05)
-		end
-		if not state.isCleanedUp and tok == state.flingToken and state.flingOn then stopAllFling(true) end
-	end)
-end
-
-trackConn(flingToggleBtn.MouseButton1Click:Connect(actions.toggleFling))
-
 local function disableAllHubFeatures()
+	if state.antiFlingCharAddedConn then
+		state.antiFlingCharAddedConn:Disconnect()
+		state.antiFlingCharAddedConn = nil
+	end
 	state.antiFlingOn = false
 	state.antiFlingSafeCFrame = nil
 	state.antiFlingLastSafeSave = 0
@@ -2115,14 +1901,6 @@ local function disableAllHubFeatures()
 	setPermTpVis(false)
 	returnFromTp()
 
-	state.flingToken += 1
-	state.flingOn = false
-	state.activeFlingTarget, state.flingReturnCFrame = nil, nil
-	stopFlingSpin()
-	restoreFlingCam()
-	setToggle(flingToggleBtn, L.FLING, false)
-	updateFlingSummary()
-
 	state.floatOn, state.floatUp, state.floatDown, state.floatHeight = false, false, false, nil
 	state.floatClipOn = false
 	restoreFloatWorld()
@@ -2139,7 +1917,7 @@ local function disableAllHubFeatures()
 	state.noclipOn = false
 	state.lastNoclipApplied = nil
 	setNoclip(false)
-	updateNoclipButtonUI()
+	setToggle(noclipButton, L.NOCLIP, false)
 	zeroCharacterMomentum()
 	clearPinnedButtons()
 end
@@ -2189,7 +1967,7 @@ local function shatterMenu(onDone)
 	local pal = { Color3.fromRGB(255,0,0), Color3.fromRGB(255,127,0), Color3.fromRGB(255,255,0), Color3.fromRGB(0,255,0), Color3.fromRGB(0,170,255), Color3.fromRGB(75,0,255), Color3.fromRGB(238,0,255) }
 	local fdel, rem = math.max(0.1, SHARD_LIFETIME - FADE_OUT_TIME), MAX_SHARDS
 	for _, gObj in ipairs({ confirmFrame, frame, orb }) do if gObj.Visible and rem > 0 then rem -= spawnGridShards(gObj, rng, pal, rem, fdel) end end
-	for _, gObj in ipairs({ frame, extraFrame, confirmFrame, playerPanel, flingPanel, orb }) do gObj.Visible = false end
+	for _, gObj in ipairs({ frame, extraFrame, confirmFrame, playerPanel, orb }) do gObj.Visible = false end
 	task.delay(SHARD_LIFETIME, function() if onDone then onDone() end end)
 end
 
@@ -2217,7 +1995,6 @@ trackConn(RunService.Heartbeat:Connect(function(dt)
 			state.teleportReturnCFrame, state.teleporting, teleportButton.Text = nil, false, L.TP
 			setPinnedActiveVisual("TP", false, Color3.fromRGB(50, 95, 145))
 		end
-		if state.flingOn then stopAllFling(false) end
 		actions.setFloatUpState(false)
 		actions.setFloatDownState(false)
 		if not state.floatPlatform or not state.floatPlatform.Parent then
@@ -2234,7 +2011,7 @@ trackConn(RunService.Heartbeat:Connect(function(dt)
 	end
 
 	if not rescued then
-		if state.permTpOn and not state.flingOn then
+		if state.permTpOn then
 			local tr = targetRootForSpy or getTargetRoot(state.selectedPlayer)
 			if tr and r then
 				pcall(function()
@@ -2244,37 +2021,6 @@ trackConn(RunService.Heartbeat:Connect(function(dt)
 			elseif not state.selectedPlayer or state.selectedPlayer.Parent ~= Players then
 				state.permTpOn = false; setPermTpVis(false)
 			end
-		end
-		if state.flingOn and state.activeFlingTarget then
-			local tr = getTargetRoot(state.activeFlingTarget)
-			if tr and r and h and not isTargetFlungAway(state.activeFlingTarget, tr) then
-				setNoclip(true); h.AutoRotate = false
-				if not state.flingSpinAttachment or not state.flingSpinAttachment.Parent then
-					stopFlingSpin()
-					state.flingSpinAttachment = Instance.new("Attachment", r)
-					state.flingAngularVelocity = Instance.new("AngularVelocity", r)
-					state.flingAngularVelocity.Name = "TRE_SPIN_AV"
-					state.flingAngularVelocity.Attachment0, state.flingAngularVelocity.RelativeTo, state.flingAngularVelocity.MaxTorque = state.flingSpinAttachment, Enum.ActuatorRelativeTo.World, math.huge
-				end
-				state.flingAngularVelocity.AngularVelocity = Vector3.new(0, math.clamp(state.flingForce * 0.04, 25, 320), 0)
-				state.flingAngle += dt * math.clamp(state.flingForce * 0.08, 35, 160)
-				local pos = tr.Position + Vector3.new(math.cos(state.flingAngle) * 0.65, 0, math.sin(state.flingAngle) * 0.65)
-				r.CFrame = CFrame.new(pos) * CFrame.Angles(0, state.flingAngle, 0)
-				r.AssemblyLinearVelocity = Vector3.new(math.cos(state.flingAngle), 0.35, math.sin(state.flingAngle)).Unit * math.clamp(state.flingForce * 0.12, 60, 950)
-				camera = workspace.CurrentCamera
-				if camera then
-					state.flingCamActive = true
-					pcall(function()
-						camera.CameraType = Enum.CameraType.Scriptable
-						camera.CFrame = CFrame.lookAt(tr.Position + (-tr.CFrame.LookVector * 9 + Vector3.new(0, 4.2, 0)), tr.Position)
-					end)
-				end
-			else
-				restoreFlingCam()
-			end
-		elseif not state.flingOn then
-			stopFlingSpin()
-			restoreFlingCam()
 		end
 	end
 
@@ -2286,7 +2032,7 @@ trackConn(RunService.Heartbeat:Connect(function(dt)
 		setFloatClip(false)
 	end
 
-	if not rescued and not state.flingOn and not state.permTpOn then
+	if not rescued and not state.permTpOn then
 		stepWallWalk(ch, h, r, dt)
 	end
 
@@ -2374,13 +2120,14 @@ trackConn(player.CharacterAdded:Connect(function(newCh)
 	state.antiFlingLastSafeSave = 0
 	state.antiFlingRecoverUntil = 0
 	resetAntiFlingTracking(nil)
+	if state.antiFlingOn then
+		bindAntiFlingCharacterWatcher(newCh)
+	end
 	resetWallWalkPose()
 	restoreFloatWorld()
 	table.clear(collisionStates)
 	state.permTpOn = false
-	stopAllFling(false)
 	returnFromTp()
-	restoreFlingCam()
 	stopFloat()
 	task.spawn(function()
 		local nh = newCh:WaitForChildOfClass("Humanoid", 5)
@@ -2390,7 +2137,7 @@ trackConn(player.CharacterAdded:Connect(function(newCh)
 	end)
 	task.wait(1)
 	if not state.isCleanedUp then
-		updateNoclipButtonUI()
+		setToggle(noclipButton, L.NOCLIP, state.noclipOn)
 		setToggle(wallWalkButton, L.WALL_WALK, false)
 		setToggle(espButton, L.ESP, state.espOn)
 		setToggle(antiFlingButton, L.ANTI_FLING, state.antiFlingOn)
@@ -2400,6 +2147,8 @@ trackConn(player.CharacterAdded:Connect(function(newCh)
 	end
 end))
 
+if state.antiFlingOn and player.Character then
+	bindAntiFlingCharacterWatcher(player.Character)
+end
 bindClimbJumpListener(getHumanoid())
 updateTargetLabel()
-updateFlingSummary()
